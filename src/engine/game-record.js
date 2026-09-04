@@ -13,7 +13,7 @@ export const RECORD_VERSION = 1;
  * @property {string} [init] - Board init strategy used ('random' | 'half-rotate')
  * @property {string} moves - Move colors in turn order (P1 first)
  * @property {number} [mode] - Play mode (1=HvAI, 2=HvH, 3=AIvAI)
- * @property {string} [engine] - AI engine type ('smart' | 'greedy')
+ * @property {string} [engine] - AI engine type ('greedy')
  * @property {GameResult} [result] - Final outcome
  * @property {string} [timestamp] - ISO timestamp when record was finalized
  */

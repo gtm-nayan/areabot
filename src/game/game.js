@@ -14,38 +14,8 @@ export function createGame(elements) {
   let currentPlayer = 1;
   let isGameOver = false;
   let isAIWorking = false;
-  let searchRequestId = 0;
   let recorder = createGameRecorder();
   let finalizedRecord = null;
-
-  const aiWorker = new Worker(new URL('../engine/worker.js', import.meta.url), {
-    type: 'module',
-  });
-
-  aiWorker.onmessage = function (e) {
-    const msg = e.data;
-    if (msg.requestId !== searchRequestId) return;
-
-    if (msg.type === 'MOVE_RESULT') {
-      if (pendingSearch?.mode === 'training') {
-        finishTrainingEval(msg.moveScores ?? []);
-        pendingSearch = null;
-        return;
-      }
-
-      if (pendingSearch?.mode === 'ai') {
-        finishSmartMove({
-          bestMove: msg.bestMove,
-          depthReached: msg.depthReached,
-          nodes: msg.nodes,
-          elapsed: msg.elapsed,
-        });
-        pendingSearch = null;
-      }
-    }
-  };
-
-  let pendingSearch = null;
 
   function getMode() {
     return parseInt(elements.modeSelect.value, 10);
@@ -55,30 +25,12 @@ export function createGame(elements) {
     return elements.initSelect.value;
   }
 
-  function getEngineType() {
-    return elements.engineSelect.value;
-  }
-
-  function getMaxDepth() {
-    return parseInt(elements.depthSelect.value, 10);
-  }
-
-  function getTimeLimitMs() {
-    return parseInt(elements.timeSelect.value, 10);
-  }
-
   function isTrainingMode() {
     return elements.trainingMode.checked;
   }
 
   function isHumanTurn(mode) {
     return (mode === 1 && currentPlayer === 1) || mode === 2;
-  }
-
-  function updateEngineControls() {
-    const isGreedy = getEngineType() === 'greedy';
-    elements.depthControl.hidden = isGreedy;
-    elements.timeControl.hidden = isGreedy;
   }
 
   function finalizeRecord(result) {
@@ -109,27 +61,13 @@ export function createGame(elements) {
     if (!checkGameOver()) {
       const mode = getMode();
       if (mode === 3) {
-        setTimeout(processTurn, getEngineType() === 'greedy' ? 100 : 250);
+        setTimeout(processTurn, 100);
       } else {
         processTurn();
       }
     } else {
       ui.update(board, currentPlayer, isGameOver, isAIWorking, getMode());
     }
-  }
-
-  function finishSmartMove(res) {
-    const chosenChar = COLOR_CHARS[res.bestMove];
-    const elapsed = res.elapsed.toFixed(3);
-    const nps = Math.round(res.nodes / (res.elapsed || 0.001));
-
-    ui.setStatus(
-      `AI selected ${chosenChar} (${COLOR_NAMES[res.bestMove]}) [Depth ${res.depthReached}] in ${elapsed}s (${res.nodes} nodes, ${nps} N/s)`
-    );
-
-    recorder.recordMove(res.bestMove);
-    board.makeMoveSimple(currentPlayer, res.bestMove);
-    afterAIMove();
   }
 
   function finishGreedyMove(res) {
@@ -145,9 +83,7 @@ export function createGame(elements) {
   }
 
   function runGreedyMove(player) {
-    const t0 = performance.now();
     const res = greedyEngine.getBestMove(player);
-    const elapsed = (performance.now() - t0) / 1000;
 
     if (res.bestMove < 0) {
       isAIWorking = false;
@@ -156,35 +92,7 @@ export function createGame(elements) {
       return;
     }
 
-    finishGreedyMove({ ...res, elapsed });
-  }
-
-  function runIterativeSearch(player, maxDepth, timeLimitMs, mode) {
-    const moves = new Int8Array(3);
-    const moveCount = board.getValidMoves(moves);
-
-    if (moveCount === 0) {
-      if (mode === 'ai') {
-        isAIWorking = false;
-        checkGameOver();
-        ui.update(board, currentPlayer, isGameOver, isAIWorking, getMode());
-      } else {
-        finishTrainingEval([]);
-      }
-      return;
-    }
-
-    searchRequestId++;
-    pendingSearch = { mode, requestId: searchRequestId };
-
-    aiWorker.postMessage({
-      type: 'COMPUTE_MOVE',
-      requestId: searchRequestId,
-      player,
-      maxDepth,
-      timeLimitMs,
-      state: board.getStateSnapshot(),
-    });
+    finishGreedyMove(res);
   }
 
   function runGreedyTrainingEval(player) {
@@ -221,29 +129,8 @@ export function createGame(elements) {
   function runTrainingEval(player) {
     isAIWorking = true;
     ui.update(board, currentPlayer, isGameOver, isAIWorking, getMode());
-
-    if (getEngineType() === 'greedy') {
-      ui.setStatus(`Evaluating moves for Player ${player}...`);
-      setTimeout(() => runGreedyTrainingEval(player), 0);
-      return;
-    }
-
-    const maxDepth = getMaxDepth();
-    const timeLimitMs = getTimeLimitMs();
-    ui.setStatus(`Evaluating moves for Player ${player} (Depth ${maxDepth})...`);
-
-    runIterativeSearch(player, maxDepth, timeLimitMs, 'training');
-  }
-
-  function runSmartAIMove(player) {
-    const maxDepth = getMaxDepth();
-    const timeLimitMs = getTimeLimitMs();
-
-    ui.setStatus(
-      `Player ${player} (AI) calculating (Max Depth ${maxDepth}, Time Cap ${timeLimitMs}ms)...`
-    );
-
-    runIterativeSearch(player, maxDepth, timeLimitMs, 'ai');
+    ui.setStatus(`Evaluating moves for Player ${player}...`);
+    setTimeout(() => runGreedyTrainingEval(player), 0);
   }
 
   function handleHumanMove(colorInt) {
@@ -286,14 +173,8 @@ export function createGame(elements) {
 
     if (isAITurn) {
       isAIWorking = true;
-
-      if (getEngineType() === 'greedy') {
-        ui.setStatus(`Player ${currentPlayer} (Greedy AI) choosing move...`);
-        setTimeout(() => runGreedyMove(currentPlayer), 0);
-        return;
-      }
-
-      setTimeout(() => runSmartAIMove(currentPlayer), 0);
+      ui.setStatus(`Player ${currentPlayer} (Greedy AI) choosing move...`);
+      setTimeout(() => runGreedyMove(currentPlayer), 0);
     } else if (isTrainingMode()) {
       runTrainingEval(currentPlayer);
     } else {
@@ -302,18 +183,14 @@ export function createGame(elements) {
   }
 
   function startNewGame() {
-    searchRequestId++;
-    pendingSearch = null;
     const initStrategy = getInitStrategy();
     board.initBoard(initStrategy);
-    recorder = createGameRecorder({ mode: getMode(), engine: getEngineType() });
+    recorder = createGameRecorder({ mode: getMode(), engine: 'greedy' });
     recorder.setInitialState(board, initStrategy);
     finalizedRecord = null;
     currentPlayer = 1;
     isGameOver = false;
     isAIWorking = false;
-    aiWorker.postMessage({ type: 'RESET_TT' });
-    updateEngineControls();
     ui.setupColorPicker(handleHumanMove);
     processTurn();
   }
@@ -322,5 +199,5 @@ export function createGame(elements) {
     return finalizedRecord ?? recorder.toRecord(getGameResult(board));
   }
 
-  return { startNewGame, updateEngineControls, getGameRecord };
+  return { startNewGame, getGameRecord };
 }

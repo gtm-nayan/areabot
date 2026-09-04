@@ -3,12 +3,12 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Area / Flood-It Engine (40x27 Board)</title>
+    <title>Area / Flood-It (40x27 Board)</title>
   </head>
   <body>
     <div class="container">
       <header>
-        <h1>AREA / FLOOD-IT ENGINE</h1>
+        <h1>AREA / FLOOD-IT</h1>
         <div class="subtitle">Board Size: 40 x 27 (1,080 Cells)</div>
       </header>
 
@@ -27,38 +27,6 @@
           <select id="initSelect">
             <option value="random" selected>Random</option>
             <option value="half-rotate">Half + Rotate 180°</option>
-          </select>
-        </div>
-
-        <div class="control-group">
-          <label for="engineSelect">AI Engine:</label>
-          <select id="engineSelect">
-            <option value="smart" selected>Smart (Alpha-Beta)</option>
-            <option value="greedy">Greedy (Instant)</option>
-          </select>
-        </div>
-
-        <div class="control-group" id="depthControl">
-          <label for="depthSelect">Max Target Depth:</label>
-          <select id="depthSelect">
-            <option value="6">6 (Fast)</option>
-            <option value="8">8 (Balanced)</option>
-            <option value="10">10 (Strong)</option>
-            <option value="12">12 (Deep)</option>
-            <option value="14" selected>14 (Master)</option>
-            <option value="16">16 (Extreme)</option>
-            <option value="25">25 (Grandmaster)</option>
-          </select>
-        </div>
-
-        <div class="control-group" id="timeControl">
-          <label for="timeSelect">Time Limit/Turn:</label>
-          <select id="timeSelect">
-            <option value="500">500 ms</option>
-            <option value="1000">1.0 sec</option>
-            <option value="2000" selected>2.0 sec</option>
-            <option value="5000">5.0 sec</option>
-            <option value="10000">10 sec</option>
           </select>
         </div>
 

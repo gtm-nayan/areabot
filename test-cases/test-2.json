@@ -4,7 +4,7 @@
   "moves": "BRYPGYPBYRPYBRPBRYBRPBGRBYPBYRGYRBGRPBRYGPBGPRBPGRBYGPBRYPBRG",
   "init": "random",
   "mode": 1,
-  "engine": "smart",
+  "engine": "greedy",
   "result": { "status": "win", "winner": 1 },
   "timestamp": "2026-09-04T20:59:41.261Z"
 }

@@ -1,6 +1,6 @@
 # Areabot
 
-A two-player territorial **Flood-It / area-capture** game on a colored grid, with an alpha-beta AI engine.
+A two-player territorial **Flood-It / area-capture** game on a colored grid, with a greedy AI opponent.
 
 ## Running
 
@@ -93,6 +93,6 @@ The only draw is a **540–540 split** when all 1,080 cells are owned and neithe
 
 ## Project Structure
 
-- `src/engine/` — board state, move generation, and AI search
+- `src/engine/` — board state, move generation, and greedy AI
 - `src/game/` — UI and game loop
 - `index.html` — main app entry point

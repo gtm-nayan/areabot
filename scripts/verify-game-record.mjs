@@ -12,7 +12,7 @@ import { getGameResult } from '../src/engine/game-result.js';
 const board = createBoardState();
 board.initBoard('random');
 
-const recorder = createGameRecorder({ mode: 1, engine: 'smart' });
+const recorder = createGameRecorder({ mode: 1, engine: 'greedy' });
 recorder.setInitialState(board, 'random');
 
 let player = 1;

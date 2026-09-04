@@ -16,6 +16,4 @@ export {
   encodeCompact,
   decodeCompact,
 } from './game-record.js';
-export { AreaEngine } from './area-engine.js';
 export { GreedyEngine } from './greedy-engine.js';
-export { TranspositionTable } from './transposition-table.js';

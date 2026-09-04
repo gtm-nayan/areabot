@@ -17,11 +17,6 @@ const elements = {
   p2Card: document.getElementById('p2Card'),
   modeSelect: document.getElementById('modeSelect'),
   initSelect: document.getElementById('initSelect'),
-  engineSelect: document.getElementById('engineSelect'),
-  depthSelect: document.getElementById('depthSelect'),
-  depthControl: document.getElementById('depthControl'),
-  timeSelect: document.getElementById('timeSelect'),
-  timeControl: document.getElementById('timeControl'),
   restartBtn: document.getElementById('restartBtn'),
   trainingMode: document.getElementById('trainingMode'),
 };
@@ -37,10 +32,6 @@ if (import.meta.env.DEV) {
 elements.restartBtn.addEventListener('click', () => game.startNewGame());
 elements.modeSelect.addEventListener('change', () => game.startNewGame());
 elements.initSelect.addEventListener('change', () => game.startNewGame());
-elements.engineSelect.addEventListener('change', () => {
-  game.updateEngineControls();
-  game.startNewGame();
-});
 elements.trainingMode.addEventListener('change', () => game.startNewGame());
 
 game.startNewGame();
