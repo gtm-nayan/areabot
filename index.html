@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Area / Flood-It Engine (40x27 Board)</title>
+  </head>
+  <body>
+    <div class="container">
+      <header>
+        <h1>AREA / FLOOD-IT ENGINE</h1>
+        <div class="subtitle">Board Size: 40 x 27 (1,080 Cells)</div>
+      </header>
+
+      <div class="panel controls-bar">
+        <div class="control-group">
+          <label for="modeSelect">Mode:</label>
+          <select id="modeSelect">
+            <option value="1">Human (P1) vs AI (P2)</option>
+            <option value="2">Human vs Human</option>
+            <option value="3">AI vs AI</option>
+          </select>
+        </div>
+
+        <div class="control-group">
+          <label for="initSelect">Board Init:</label>
+          <select id="initSelect">
+            <option value="random" selected>Random</option>
+            <option value="half-rotate">Half + Rotate 180°</option>
+          </select>
+        </div>
+
+        <div class="control-group">
+          <label for="engineSelect">AI Engine:</label>
+          <select id="engineSelect">
+            <option value="smart" selected>Smart (Alpha-Beta)</option>
+            <option value="greedy">Greedy (Instant)</option>
+          </select>
+        </div>
+
+        <div class="control-group" id="depthControl">
+          <label for="depthSelect">Max Target Depth:</label>
+          <select id="depthSelect">
+            <option value="6">6 (Fast)</option>
+            <option value="8">8 (Balanced)</option>
+            <option value="10">10 (Strong)</option>
+            <option value="12">12 (Deep)</option>
+            <option value="14" selected>14 (Master)</option>
+            <option value="16">16 (Extreme)</option>
+            <option value="25">25 (Grandmaster)</option>
+          </select>
+        </div>
+
+        <div class="control-group" id="timeControl">
+          <label for="timeSelect">Time Limit/Turn:</label>
+          <select id="timeSelect">
+            <option value="500">500 ms</option>
+            <option value="1000">1.0 sec</option>
+            <option value="2000" selected>2.0 sec</option>
+            <option value="5000">5.0 sec</option>
+            <option value="10000">10 sec</option>
+          </select>
+        </div>
+
+        <div class="control-group">
+          <label for="trainingMode">
+            <input type="checkbox" id="trainingMode" />
+            Training Mode
+          </label>
+        </div>
+
+        <button id="restartBtn" class="btn-primary">New Game</button>
+      </div>
+
+      <div class="panel scoreboard">
+        <div class="player-card" id="p1Card">
+          <div class="player-header">
+            <span>Player 1 (Top-Left)</span>
+            <span class="color-swatch" id="p1Swatch"></span>
+          </div>
+          <div class="progress-bar-bg">
+            <div class="progress-bar-fill" id="p1Progress"></div>
+          </div>
+          <div class="stat-text">
+            <span id="p1Territory">0 / 1080 cells</span>
+            <span id="p1Percent">0.0%</span>
+          </div>
+        </div>
+
+        <div class="player-card" id="p2Card">
+          <div class="player-header">
+            <span>Player 2 (Bottom-Right)</span>
+            <span class="color-swatch" id="p2Swatch"></span>
+          </div>
+          <div class="progress-bar-bg">
+            <div class="progress-bar-fill" id="p2Progress"></div>
+          </div>
+          <div class="stat-text">
+            <span id="p2Territory">0 / 1080 cells</span>
+            <span id="p2Percent">0.0%</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel canvas-container">
+        <canvas id="boardCanvas" width="800" height="540"></canvas>
+      </div>
+
+      <div class="status-banner" id="statusBanner">Select a color to start</div>
+
+      <div class="panel color-picker-bar" id="colorPicker"></div>
+    </div>
+
+    <script type="module" src="/src/game/main.js"></script>
+  </body>
+</html>

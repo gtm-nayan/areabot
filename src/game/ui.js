@@ -1,0 +1,208 @@
+import { WIDTH, HEIGHT, TOTAL_CELLS } from '../engine/config.js';
+import { COLOR_HEX } from './constants.js';
+
+const DISPLAY_WIDTH = 800;
+const DISPLAY_HEIGHT = 540;
+const CELL_WIDTH = DISPLAY_WIDTH / WIDTH;
+const CELL_HEIGHT = DISPLAY_HEIGHT / HEIGHT;
+
+export function createUI(elements) {
+  const {
+    canvas,
+    colorPicker,
+    statusBanner,
+    p1Swatch,
+    p2Swatch,
+    p1Territory,
+    p2Territory,
+    p1Percent,
+    p2Percent,
+    p1Progress,
+    p2Progress,
+    p1Card,
+    p2Card,
+  } = elements;
+
+  const ctx = canvas.getContext('2d');
+
+  function setupCanvas() {
+    const dpr = window.devicePixelRatio || 1;
+    canvas.style.width = `${DISPLAY_WIDTH}px`;
+    canvas.style.height = `${DISPLAY_HEIGHT}px`;
+    canvas.width = Math.round(DISPLAY_WIDTH * dpr);
+    canvas.height = Math.round(DISPLAY_HEIGHT * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.imageSmoothingEnabled = false;
+  }
+
+  setupCanvas();
+  window.addEventListener('resize', setupCanvas);
+
+  function drawBoard(board) {
+    ctx.clearRect(0, 0, DISPLAY_WIDTH, DISPLAY_HEIGHT);
+
+    for (let r = 0; r < HEIGHT; r++) {
+      for (let c = 0; c < WIDTH; c++) {
+        const idx = r * WIDTH + c;
+        const x = c * CELL_WIDTH;
+        const y = r * CELL_HEIGHT;
+
+        ctx.fillStyle = COLOR_HEX[board.getCellColor(idx)];
+        ctx.fillRect(x, y, CELL_WIDTH, CELL_HEIGHT);
+
+        const ownerId = board.owner[idx];
+        if (ownerId === 1) {
+          ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
+          ctx.beginPath();
+          ctx.arc(
+            x + CELL_WIDTH / 2,
+            y + CELL_HEIGHT / 2,
+            Math.min(CELL_WIDTH, CELL_HEIGHT) * 0.18,
+            0,
+            Math.PI * 2
+          );
+          ctx.fill();
+        } else if (ownerId === 2) {
+          ctx.fillStyle = 'rgba(0, 0, 0, 0.85)';
+          ctx.beginPath();
+          ctx.arc(
+            x + CELL_WIDTH / 2,
+            y + CELL_HEIGHT / 2,
+            Math.min(CELL_WIDTH, CELL_HEIGHT) * 0.18,
+            0,
+            Math.PI * 2
+          );
+          ctx.fill();
+        }
+
+        if (ownerId !== 0) {
+          ctx.strokeStyle = '#000';
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+
+          if (r > 0 && board.owner[(r - 1) * WIDTH + c] === 0) {
+            ctx.moveTo(x, y + 0.5);
+            ctx.lineTo(x + CELL_WIDTH, y + 0.5);
+          }
+          if (r < HEIGHT - 1 && board.owner[(r + 1) * WIDTH + c] === 0) {
+            ctx.moveTo(x, y + CELL_HEIGHT - 0.5);
+            ctx.lineTo(x + CELL_WIDTH, y + CELL_HEIGHT - 0.5);
+          }
+          if (c > 0 && board.owner[r * WIDTH + (c - 1)] === 0) {
+            ctx.moveTo(x + 0.5, y);
+            ctx.lineTo(x + 0.5, y + CELL_HEIGHT);
+          }
+          if (c < WIDTH - 1 && board.owner[r * WIDTH + (c + 1)] === 0) {
+            ctx.moveTo(x + CELL_WIDTH - 0.5, y);
+            ctx.lineTo(x + CELL_WIDTH - 0.5, y + CELL_HEIGHT);
+          }
+
+          ctx.stroke();
+        }
+      }
+    }
+  }
+
+  function setupColorPicker(onColorClick) {
+    colorPicker.innerHTML = '';
+    for (let c = 0; c < 5; c++) {
+      const btn = document.createElement('button');
+      btn.className = 'color-btn';
+      btn.style.backgroundColor = COLOR_HEX[c];
+      btn.dataset.color = c;
+      btn.innerHTML = `<span class="color-label">${['B', 'Y', 'G', 'P', 'R'][c]}</span><span class="eval-tooltip" hidden></span>`;
+
+      let hoverTimer = null;
+
+      btn.addEventListener('mouseenter', () => {
+        if (btn.disabled) return;
+        hoverTimer = setTimeout(() => showEvalTooltip(btn), 2000);
+      });
+
+      btn.addEventListener('mouseleave', () => {
+        clearTimeout(hoverTimer);
+        hoverTimer = null;
+        hideEvalTooltip(btn);
+      });
+
+      btn.addEventListener('click', () => onColorClick(c));
+      colorPicker.appendChild(btn);
+    }
+  }
+
+  let currentMoveEvaluations = null;
+
+  function hideAllEvalTooltips() {
+    for (const btn of colorPicker.children) {
+      hideEvalTooltip(btn);
+    }
+  }
+
+  function showEvalTooltip(btn) {
+    const c = parseInt(btn.dataset.color, 10);
+    if (!currentMoveEvaluations || currentMoveEvaluations[c] === undefined) return;
+
+    const tooltip = btn.querySelector('.eval-tooltip');
+    tooltip.textContent = formatEvalScore(currentMoveEvaluations[c]);
+    tooltip.hidden = false;
+  }
+
+  function hideEvalTooltip(btn) {
+    const tooltip = btn.querySelector('.eval-tooltip');
+    tooltip.hidden = true;
+    tooltip.textContent = '';
+  }
+
+  function formatEvalScore(score) {
+    if (score > 90000) return 'Win';
+    if (score < -90000) return 'Loss';
+    const rounded = Math.round(score);
+    return rounded >= 0 ? `+${rounded}` : `${rounded}`;
+  }
+
+  function updateScoreboard(board, currentPlayer, isGameOver, isAIWorking, mode, moveEvaluations) {
+    const p1PctVal = ((board.p1Count / TOTAL_CELLS) * 100).toFixed(1);
+    const p2PctVal = ((board.p2Count / TOTAL_CELLS) * 100).toFixed(1);
+
+    p1Swatch.style.backgroundColor = COLOR_HEX[board.p1Color];
+    p2Swatch.style.backgroundColor = COLOR_HEX[board.p2Color];
+
+    p1Territory.innerText = `${board.p1Count} / ${TOTAL_CELLS} cells`;
+    p2Territory.innerText = `${board.p2Count} / ${TOTAL_CELLS} cells`;
+
+    p1Percent.innerText = `${p1PctVal}%`;
+    p2Percent.innerText = `${p2PctVal}%`;
+
+    p1Progress.style.width = `${p1PctVal}%`;
+    p1Progress.style.backgroundColor = COLOR_HEX[board.p1Color];
+
+    p2Progress.style.width = `${p2PctVal}%`;
+    p2Progress.style.backgroundColor = COLOR_HEX[board.p2Color];
+
+    p1Card.classList.toggle('active', currentPlayer === 1 && !isGameOver);
+    p2Card.classList.toggle('active', currentPlayer === 2 && !isGameOver);
+
+    const buttons = colorPicker.children;
+    const isHumanTurn = !isGameOver && !isAIWorking && ((mode === 1 && currentPlayer === 1) || mode === 2);
+
+    currentMoveEvaluations = moveEvaluations || null;
+    hideAllEvalTooltips();
+
+    for (const btn of buttons) {
+      const c = parseInt(btn.dataset.color, 10);
+      const isValid = c !== board.p1Color && c !== board.p2Color;
+      btn.disabled = !isHumanTurn || !isValid;
+    }
+  }
+
+  function setStatus(text) {
+    statusBanner.innerText = text;
+  }
+
+  function update(board, currentPlayer, isGameOver, isAIWorking, mode, moveEvaluations) {
+    drawBoard(board);
+    updateScoreboard(board, currentPlayer, isGameOver, isAIWorking, mode, moveEvaluations);
+  }
+
+  return { setupColorPicker, update, setStatus };
+}

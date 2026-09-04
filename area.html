@@ -1,0 +1,1086 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Area / Flood-It Engine (40x27 Board)</title>
+  <style>
+    :root {
+      --bg-color: #0f172a;
+      --card-bg: #1e293b;
+      --accent-color: #38bdf8;
+      --text-main: #f8fafc;
+      --text-muted: #94a3b8;
+      --border-color: #334155;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      background-color: var(--bg-color);
+      color: var(--text-main);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      min-height: 100vh;
+      padding: 20px;
+    }
+
+    .container {
+      width: 100%;
+      max-width: 900px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    header {
+      text-align: center;
+    }
+
+    h1 {
+      font-size: 1.8rem;
+      font-weight: 700;
+      color: var(--text-main);
+      letter-spacing: 0.5px;
+    }
+
+    .subtitle {
+      font-size: 0.85rem;
+      color: var(--text-muted);
+      margin-top: 4px;
+    }
+
+    .panel {
+      background-color: var(--card-bg);
+      border: 1px solid var(--border-color);
+      border-radius: 12px;
+      padding: 16px;
+    }
+
+    .controls-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .control-group {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 0.875rem;
+    }
+
+    select, button {
+      font-family: inherit;
+      font-size: 0.875rem;
+      padding: 8px 12px;
+      border-radius: 6px;
+      border: 1px solid var(--border-color);
+      background-color: #0f172a;
+      color: var(--text-main);
+      cursor: pointer;
+      transition: all 0.2s ease;
+    }
+
+    select:focus, button:focus {
+      outline: 2px solid var(--accent-color);
+    }
+
+    button.btn-primary {
+      background-color: #2563eb;
+      border-color: #3b82f6;
+      font-weight: 600;
+    }
+
+    button.btn-primary:hover {
+      background-color: #1d4ed8;
+    }
+
+    .scoreboard {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+    }
+
+    .player-card {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      padding: 12px;
+      border-radius: 8px;
+      background-color: rgba(15, 23, 42, 0.6);
+      border: 1px solid var(--border-color);
+      transition: border-color 0.2s ease, box-shadow 0.2s ease;
+    }
+
+    .player-card.active {
+      border-color: var(--accent-color);
+      box-shadow: 0 0 12px rgba(56, 189, 248, 0.25);
+    }
+
+    .player-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-weight: 600;
+      font-size: 0.95rem;
+    }
+
+    .color-swatch {
+      width: 20px;
+      height: 20px;
+      border-radius: 4px;
+      border: 1px solid rgba(255, 255, 255, 0.3);
+      display: inline-block;
+    }
+
+    .progress-bar-bg {
+      width: 100%;
+      height: 10px;
+      background-color: var(--border-color);
+      border-radius: 5px;
+      overflow: hidden;
+    }
+
+    .progress-bar-fill {
+      height: 100%;
+      width: 0%;
+      transition: width 0.3s ease;
+    }
+
+    .stat-text {
+      font-size: 0.8rem;
+      color: var(--text-muted);
+      display: flex;
+      justify-content: space-between;
+    }
+
+    .canvas-container {
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      overflow: hidden;
+      background-color: #000;
+      border-radius: 8px;
+      border: 1px solid var(--border-color);
+    }
+
+    canvas {
+      display: block;
+      image-rendering: pixelated;
+      max-width: 100%;
+      height: auto;
+    }
+
+    .color-picker-bar {
+      display: flex;
+      justify-content: center;
+      gap: 12px;
+      padding: 8px;
+    }
+
+    .color-btn {
+      width: 50px;
+      height: 50px;
+      border-radius: 8px;
+      border: 2px solid transparent;
+      cursor: pointer;
+      transition: transform 0.15s ease, border-color 0.15s ease, opacity 0.15s ease;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: bold;
+      color: #fff;
+      text-shadow: 0 1px 3px rgba(0,0,0,0.8);
+      font-size: 1.1rem;
+    }
+
+    .color-btn:hover:not(:disabled) {
+      transform: translateY(-2px);
+      border-color: #ffffff;
+    }
+
+    .color-btn:disabled {
+      opacity: 0.25;
+      cursor: not-allowed;
+      transform: none;
+    }
+
+    .status-banner {
+      text-align: center;
+      font-size: 0.9rem;
+      font-weight: 500;
+      min-height: 24px;
+      color: var(--accent-color);
+    }
+  </style>
+</head>
+<body>
+
+  <div class="container">
+    <header>
+      <h1>AREA / FLOOD-IT ENGINE</h1>
+      <div class="subtitle">Board Size: 40 x 27 (1,080 Cells)</div>
+    </header>
+
+    <div class="panel controls-bar">
+      <div class="control-group">
+        <label for="modeSelect">Mode:</label>
+        <select id="modeSelect">
+          <option value="1">Human (P1) vs AI (P2)</option>
+          <option value="2">Human vs Human</option>
+          <option value="3">AI vs AI</option>
+        </select>
+      </div>
+
+      <div class="control-group">
+        <label for="depthSelect">Max Target Depth:</label>
+        <select id="depthSelect">
+          <option value="6">6 (Fast)</option>
+          <option value="8">8 (Balanced)</option>
+          <option value="10">10 (Strong)</option>
+          <option value="12">12 (Deep)</option>
+          <option value="14" selected>14 (Master)</option>
+          <option value="16">16 (Extreme)</option>
+        </select>
+      </div>
+
+      <div class="control-group">
+        <label for="timeSelect">Time Limit/Turn:</label>
+        <select id="timeSelect">
+          <option value="500">500 ms</option>
+          <option value="1000">1.0 sec</option>
+          <option value="2000" selected>2.0 sec</option>
+          <option value="5000">5.0 sec</option>
+          <option value="10000">10 sec</option>
+        </select>
+      </div>
+
+      <button id="restartBtn" class="btn-primary">New Game</button>
+    </div>
+
+    <div class="panel scoreboard">
+      <div class="player-card" id="p1Card">
+        <div class="player-header">
+          <span>Player 1 (Top-Left)</span>
+          <span class="color-swatch" id="p1Swatch"></span>
+        </div>
+        <div class="progress-bar-bg">
+          <div class="progress-bar-fill" id="p1Progress"></div>
+        </div>
+        <div class="stat-text">
+          <span id="p1Territory">0 / 1080 cells</span>
+          <span id="p1Percent">0.0%</span>
+        </div>
+      </div>
+
+      <div class="player-card" id="p2Card">
+        <div class="player-header">
+          <span>Player 2 (Bottom-Right)</span>
+          <span class="color-swatch" id="p2Swatch"></span>
+        </div>
+        <div class="progress-bar-bg">
+          <div class="progress-bar-fill" id="p2Progress"></div>
+        </div>
+        <div class="stat-text">
+          <span id="p2Territory">0 / 1080 cells</span>
+          <span id="p2Percent">0.0%</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel canvas-container">
+      <canvas id="boardCanvas" width="800" height="540"></canvas>
+    </div>
+
+    <div class="status-banner" id="statusBanner">Select a color to start</div>
+
+    <div class="panel color-picker-bar" id="colorPicker">
+      <!-- Buttons dynamically populated -->
+    </div>
+  </div>
+
+  <!-- Web Worker Code (Inlined) -->
+  <script id="workerScript" type="text/plain">
+    const WIDTH = 40;
+    const HEIGHT = 27;
+    const TOTAL_CELLS = WIDTH * HEIGHT;
+    const TARGET_WIN = Math.floor(TOTAL_CELLS / 2) + 1;
+
+    const NEIGHBORS = new Array(TOTAL_CELLS);
+    for (let r = 0; r < HEIGHT; r++) {
+      for (let c = 0; c < WIDTH; c++) {
+        const idx = r * WIDTH + c;
+        const n = [];
+        if (r > 0) n.push((r - 1) * WIDTH + c);
+        if (r < HEIGHT - 1) n.push((r + 1) * WIDTH + c);
+        if (c > 0) n.push(r * WIDTH + (c - 1));
+        if (c < WIDTH - 1) n.push(r * WIDTH + (c + 1));
+        NEIGHBORS[idx] = Int16Array.from(n);
+      }
+    }
+
+    const ZOBRIST_P1 = new Uint32Array(TOTAL_CELLS);
+    const ZOBRIST_P2 = new Uint32Array(TOTAL_CELLS);
+    for (let i = 0; i < TOTAL_CELLS; i++) {
+      ZOBRIST_P1[i] = (Math.random() * 0xffffffff) >>> 0;
+      ZOBRIST_P2[i] = (Math.random() * 0xffffffff) >>> 0;
+    }
+
+    const grid = new Uint8Array(TOTAL_CELLS);
+    const owner = new Uint8Array(TOTAL_CELLS);
+    const p1Owned = new Int16Array(TOTAL_CELLS);
+    const p2Owned = new Int16Array(TOTAL_CELLS);
+
+    const adjCount1 = new Int16Array(TOTAL_CELLS);
+    const adjCount2 = new Int16Array(TOTAL_CELLS);
+    const frontierColorCounts = new Int16Array(10); // 2 players x 5 colors
+
+    let p1Count = 0;
+    let p2Count = 0;
+    let p1Color = 0;
+    let p2Color = 0;
+    let zobristHash = 0;
+
+    const BFS_QUEUE = new Int16Array(TOTAL_CELLS);
+    const UNDO_INDICES = new Int16Array(TOTAL_CELLS * 30);
+    let undoPtr = 0;
+
+    function syncState(data) {
+      grid.set(data.grid);
+      owner.set(data.owner);
+      p1Owned.set(data.p1Owned);
+      p2Owned.set(data.p2Owned);
+      adjCount1.set(data.adjCount1);
+      adjCount2.set(data.adjCount2);
+      frontierColorCounts.set(data.frontierColorCounts);
+      p1Count = data.p1Count;
+      p2Count = data.p2Count;
+      p1Color = data.p1Color;
+      p2Color = data.p2Color;
+      zobristHash = data.zobristHash;
+      undoPtr = 0;
+    }
+
+    function captureCell(idx, player) {
+      owner[idx] = player;
+      zobristHash ^= (player === 1 ? ZOBRIST_P1[idx] : ZOBRIST_P2[idx]);
+
+      const cellColor = grid[idx];
+      if (adjCount1[idx] > 0) {
+        frontierColorCounts[0 + cellColor]--;
+      }
+      if (adjCount2[idx] > 0) {
+        frontierColorCounts[5 + cellColor]--;
+      }
+
+      const neighbors = NEIGHBORS[idx];
+      const targetAdj = player === 1 ? adjCount1 : adjCount2;
+      const offset = player === 1 ? 0 : 5;
+
+      for (let i = 0; i < neighbors.length; i++) {
+        const nIdx = neighbors[i];
+        targetAdj[nIdx]++;
+        if (targetAdj[nIdx] === 1 && owner[nIdx] === 0) {
+          frontierColorCounts[offset + grid[nIdx]]++;
+        }
+      }
+    }
+
+    function uncaptureCell(idx, player) {
+      const neighbors = NEIGHBORS[idx];
+      const targetAdj = player === 1 ? adjCount1 : adjCount2;
+      const offset = player === 1 ? 0 : 5;
+
+      for (let i = 0; i < neighbors.length; i++) {
+        const nIdx = neighbors[i];
+        if (targetAdj[nIdx] === 1 && owner[nIdx] === 0) {
+          frontierColorCounts[offset + grid[nIdx]]--;
+        }
+        targetAdj[nIdx]--;
+      }
+
+      owner[idx] = 0;
+      zobristHash ^= (player === 1 ? ZOBRIST_P1[idx] : ZOBRIST_P2[idx]);
+
+      const cellColor = grid[idx];
+      if (adjCount1[idx] > 0) {
+        frontierColorCounts[0 + cellColor]++;
+      }
+      if (adjCount2[idx] > 0) {
+        frontierColorCounts[5 + cellColor]++;
+      }
+    }
+
+    function makeMove(player, newColor) {
+      const oldColor = player === 1 ? p1Color : p2Color;
+      if (player === 1) p1Color = newColor;
+      else p2Color = newColor;
+
+      const ownedList = player === 1 ? p1Owned : p2Owned;
+      const initialCount = player === 1 ? p1Count : p2Count;
+
+      let qHead = 0;
+      let qTail = 0;
+      const startUndoPtr = undoPtr;
+
+      for (let i = 0; i < initialCount; i++) {
+        const cellIdx = ownedList[i];
+        const neighbors = NEIGHBORS[cellIdx];
+        for (let j = 0; j < neighbors.length; j++) {
+          const nIdx = neighbors[j];
+          if (owner[nIdx] === 0 && grid[nIdx] === newColor) {
+            captureCell(nIdx, player);
+            BFS_QUEUE[qTail++] = nIdx;
+            UNDO_INDICES[undoPtr++] = nIdx;
+          }
+        }
+      }
+
+      while (qHead < qTail) {
+        const cellIdx = BFS_QUEUE[qHead++];
+        const neighbors = NEIGHBORS[cellIdx];
+        for (let j = 0; j < neighbors.length; j++) {
+          const nIdx = neighbors[j];
+          if (owner[nIdx] === 0 && grid[nIdx] === newColor) {
+            captureCell(nIdx, player);
+            BFS_QUEUE[qTail++] = nIdx;
+            UNDO_INDICES[undoPtr++] = nIdx;
+          }
+        }
+      }
+
+      const newlyCapturedCount = undoPtr - startUndoPtr;
+
+      for (let i = 0; i < newlyCapturedCount; i++) {
+        const cellIdx = UNDO_INDICES[startUndoPtr + i];
+        ownedList[initialCount + i] = cellIdx;
+      }
+
+      if (player === 1) p1Count += newlyCapturedCount;
+      else p2Count += newlyCapturedCount;
+
+      return { oldColor, startUndoPtr, newlyCapturedCount };
+    }
+
+    function unmakeMove(player, oldColor, startUndoPtr, newlyCapturedCount) {
+      for (let i = newlyCapturedCount - 1; i >= 0; i--) {
+        const idx = UNDO_INDICES[startUndoPtr + i];
+        uncaptureCell(idx, player);
+      }
+
+      undoPtr = startUndoPtr;
+
+      if (player === 1) {
+        p1Color = oldColor;
+        p1Count -= newlyCapturedCount;
+      } else {
+        p2Color = oldColor;
+        p2Count -= newlyCapturedCount;
+      }
+    }
+
+    function getValidMoves(outMoves) {
+      let count = 0;
+      for (let c = 0; c < 5; c++) {
+        if (c !== p1Color && c !== p2Color) {
+          outMoves[count++] = c;
+        }
+      }
+      return count;
+    }
+
+    class AreaEngine {
+      constructor() {
+        this.transpositionTable = new Map();
+        this.nodeCount = 0;
+        this.timeOut = false;
+        this.deadline = 0;
+      }
+
+      getNumericTTKey(depth, isMaximizing) {
+        return (zobristHash * 2048) + (depth << 7) + (p1Color << 4) + (p2Color << 1) + (isMaximizing ? 1 : 0);
+      }
+
+      evaluate(rootPlayer, depth) {
+        if (p1Count >= TARGET_WIN) {
+          return rootPlayer === 1 ? 100000 + depth * 100 : -100000 - depth * 100;
+        }
+        if (p2Count >= TARGET_WIN) {
+          return rootPlayer === 2 ? 100000 + depth * 100 : -100000 - depth * 100;
+        }
+
+        const myCount = rootPlayer === 1 ? p1Count : p2Count;
+        const oppCount = rootPlayer === 1 ? p2Count : p1Count;
+        const oppPlayer = 3 - rootPlayer;
+        const oppOffset = oppPlayer === 1 ? 0 : 5;
+
+        let score = (myCount - oppCount) * 10.0;
+
+        let maxOpponentGain = 0;
+        for (let c = 0; c < 5; c++) {
+          if (c !== p1Color && c !== p2Color) {
+            const oppGain = frontierColorCounts[oppOffset + c];
+            if (oppGain > maxOpponentGain) maxOpponentGain = oppGain;
+          }
+        }
+
+        score -= maxOpponentGain * 6.0;
+
+        return score;
+      }
+
+      alphaBeta(depth, alpha, beta, isMaximizing, rootPlayer) {
+        this.nodeCount++;
+
+        if ((this.nodeCount & 4095) === 0) {
+          if (performance.now() >= this.deadline) {
+            this.timeOut = true;
+            return 0;
+          }
+        }
+
+        if (p1Count >= TARGET_WIN || p2Count >= TARGET_WIN || depth === 0) {
+          return this.evaluate(rootPlayer, depth);
+        }
+
+        const ttKey = this.getNumericTTKey(depth, isMaximizing);
+        const cached = this.transpositionTable.get(ttKey);
+        if (cached !== undefined) return cached;
+
+        const currentPlayer = isMaximizing ? rootPlayer : 3 - rootPlayer;
+        const oppPlayer = 3 - currentPlayer;
+        const oppOffset = oppPlayer === 1 ? 0 : 5;
+
+        const moves = new Int8Array(3);
+        const moveCount = getValidMoves(moves);
+
+        const moveDetails = [];
+        for (let i = 0; i < moveCount; i++) {
+          const color = moves[i];
+          const oppDenied = frontierColorCounts[oppOffset + color];
+
+          const mInfo = makeMove(currentPlayer, color);
+          moveDetails.push({
+            color,
+            oldColor: mInfo.oldColor,
+            startUndoPtr: mInfo.startUndoPtr,
+            newlyCapturedCount: mInfo.newlyCapturedCount,
+            oppDenied: oppDenied
+          });
+          unmakeMove(currentPlayer, mInfo.oldColor, mInfo.startUndoPtr, mInfo.newlyCapturedCount);
+        }
+
+        moveDetails.sort((a, b) => {
+          const scoreA = a.newlyCapturedCount + (a.oppDenied * 1.5);
+          const scoreB = b.newlyCapturedCount + (b.oppDenied * 1.5);
+          return scoreB - scoreA;
+        });
+
+        if (isMaximizing) {
+          let maxEval = -Infinity;
+          for (let i = 0; i < moveDetails.length; i++) {
+            const m = moveDetails[i];
+            makeMove(currentPlayer, m.color);
+
+            const penalty = m.newlyCapturedCount === 0 ? -50.0 : 0;
+            const evalVal = this.alphaBeta(depth - 1, alpha, beta, false, rootPlayer) + penalty;
+
+            unmakeMove(currentPlayer, m.oldColor, m.startUndoPtr, m.newlyCapturedCount);
+
+            if (this.timeOut) return 0;
+
+            if (evalVal > maxEval) maxEval = evalVal;
+            if (evalVal > alpha) alpha = evalVal;
+            if (beta <= alpha) break;
+          }
+          this.transpositionTable.set(ttKey, maxEval);
+          return maxEval;
+        } else {
+          let minEval = Infinity;
+          for (let i = 0; i < moveDetails.length; i++) {
+            const m = moveDetails[i];
+            makeMove(currentPlayer, m.color);
+
+            const penalty = m.newlyCapturedCount === 0 ? 50.0 : 0;
+            const evalVal = this.alphaBeta(depth - 1, alpha, beta, true, rootPlayer) + penalty;
+
+            unmakeMove(currentPlayer, m.oldColor, m.startUndoPtr, m.newlyCapturedCount);
+
+            if (this.timeOut) return 0;
+
+            if (evalVal < minEval) minEval = evalVal;
+            if (evalVal < beta) beta = evalVal;
+            if (beta <= alpha) break;
+          }
+          this.transpositionTable.set(ttKey, minEval);
+          return minEval;
+        }
+      }
+
+      getBestMoveIterative(player, maxTargetDepth, timeLimitMs) {
+        this.transpositionTable.clear();
+        this.nodeCount = 0;
+        this.timeOut = false;
+        this.deadline = performance.now() + timeLimitMs;
+
+        let bestMoveGlobal = -1;
+        let reachedDepth = 0;
+
+        const moves = new Int8Array(3);
+        const moveCount = getValidMoves(moves);
+        const oppPlayer = 3 - player;
+        const oppOffset = oppPlayer === 1 ? 0 : 5;
+
+        for (let currentDepth = 1; currentDepth <= maxTargetDepth; currentDepth++) {
+          let bestMoveCurrentDepth = -1;
+          let bestVal = -Infinity;
+          let alpha = -Infinity;
+          let beta = Infinity;
+
+          const moveDetails = [];
+          for (let i = 0; i < moveCount; i++) {
+            const color = moves[i];
+            const oppDenied = frontierColorCounts[oppOffset + color];
+
+            const mInfo = makeMove(player, color);
+            moveDetails.push({
+              color,
+              oldColor: mInfo.oldColor,
+              startUndoPtr: mInfo.startUndoPtr,
+              newlyCapturedCount: mInfo.newlyCapturedCount,
+              oppDenied: oppDenied
+            });
+            unmakeMove(player, mInfo.oldColor, mInfo.startUndoPtr, mInfo.newlyCapturedCount);
+          }
+
+          moveDetails.sort((a, b) => {
+            if (a.color === bestMoveGlobal) return -1;
+            if (b.color === bestMoveGlobal) return 1;
+            const scoreA = a.newlyCapturedCount + (a.oppDenied * 1.5);
+            const scoreB = b.newlyCapturedCount + (b.oppDenied * 1.5);
+            return scoreB - scoreA;
+          });
+
+          for (let i = 0; i < moveDetails.length; i++) {
+            const m = moveDetails[i];
+            makeMove(player, m.color);
+
+            const penalty = m.newlyCapturedCount === 0 ? -50.0 : 0;
+            const val = this.alphaBeta(currentDepth - 1, alpha, beta, false, player) + penalty;
+
+            unmakeMove(player, m.oldColor, m.startUndoPtr, m.newlyCapturedCount);
+
+            if (this.timeOut) break;
+
+            if (val > bestVal) {
+              bestVal = val;
+              bestMoveCurrentDepth = m.color;
+            }
+            if (val > alpha) alpha = val;
+          }
+
+          if (this.timeOut) break;
+
+          bestMoveGlobal = bestMoveCurrentDepth;
+          reachedDepth = currentDepth;
+
+          if (bestVal > 90000) break;
+        }
+
+        return { bestMove: bestMoveGlobal, depthReached: reachedDepth, nodes: this.nodeCount };
+      }
+    }
+
+    const engine = new AreaEngine();
+
+    self.onmessage = function(e) {
+      if (e.data.type === 'COMPUTE_MOVE') {
+        syncState(e.data.state);
+        const t0 = performance.now();
+        const res = engine.getBestMoveIterative(e.data.player, e.data.maxDepth, e.data.timeLimitMs);
+        const elapsed = (performance.now() - t0) / 1000;
+        self.postMessage({
+          bestMove: res.bestMove,
+          depthReached: res.depthReached,
+          nodes: res.nodes,
+          elapsed: elapsed
+        });
+      }
+    };
+  </script>
+
+  <script>
+    // Main Thread Logic
+    const WIDTH = 40;
+    const HEIGHT = 27;
+    const TOTAL_CELLS = WIDTH * HEIGHT;
+    const TARGET_WIN = Math.floor(TOTAL_CELLS / 2) + 1;
+
+    const COLOR_HEX = ['#3b82f6', '#eab308', '#22c55e', '#a855f7', '#ef4444'];
+    const COLOR_CHARS = ['B', 'Y', 'G', 'P', 'R'];
+    const COLOR_NAMES = ['Blue', 'Yellow', 'Green', 'Purple', 'Red'];
+
+    const NEIGHBORS = new Array(TOTAL_CELLS);
+    for (let r = 0; r < HEIGHT; r++) {
+      for (let c = 0; c < WIDTH; c++) {
+        const idx = r * WIDTH + c;
+        const n = [];
+        if (r > 0) n.push((r - 1) * WIDTH + c);
+        if (r < HEIGHT - 1) n.push((r + 1) * WIDTH + c);
+        if (c > 0) n.push(r * WIDTH + (c - 1));
+        if (c < WIDTH - 1) n.push(r * WIDTH + (c + 1));
+        NEIGHBORS[idx] = Int16Array.from(n);
+      }
+    }
+
+    const ZOBRIST_P1 = new Uint32Array(TOTAL_CELLS);
+    const ZOBRIST_P2 = new Uint32Array(TOTAL_CELLS);
+    for (let i = 0; i < TOTAL_CELLS; i++) {
+      ZOBRIST_P1[i] = (Math.random() * 0xffffffff) >>> 0;
+      ZOBRIST_P2[i] = (Math.random() * 0xffffffff) >>> 0;
+    }
+
+    const grid = new Uint8Array(TOTAL_CELLS);
+    const owner = new Uint8Array(TOTAL_CELLS);
+    const p1Owned = new Int16Array(TOTAL_CELLS);
+    const p2Owned = new Int16Array(TOTAL_CELLS);
+
+    const adjCount1 = new Int16Array(TOTAL_CELLS);
+    const adjCount2 = new Int16Array(TOTAL_CELLS);
+    const frontierColorCounts = new Int16Array(10);
+
+    let p1Count = 0;
+    let p2Count = 0;
+    let p1Color = 0;
+    let p2Color = 0;
+    let zobristHash = 0;
+    let globalCurrentPlayer = 1;
+    let isGameOver = false;
+    let isAIWorking = false;
+
+    const BFS_QUEUE = new Int16Array(TOTAL_CELLS);
+
+    const workerBlob = new Blob([document.getElementById('workerScript').textContent], { type: 'application/javascript' });
+    const aiWorker = new Worker(URL.createObjectURL(workerBlob));
+
+    aiWorker.onmessage = function(e) {
+      const res = e.data;
+      const chosenChar = COLOR_CHARS[res.bestMove];
+      const elapsed = res.elapsed.toFixed(3);
+      const nps = Math.round(res.nodes / (res.elapsed || 0.001));
+
+      statusBanner.innerText = `AI selected ${chosenChar} (${COLOR_NAMES[res.bestMove]}) [Depth ${res.depthReached}] in ${elapsed}s (${res.nodes} nodes, ${nps} N/s)`;
+
+      makeMove(globalCurrentPlayer, res.bestMove);
+      globalCurrentPlayer = 3 - globalCurrentPlayer;
+      isAIWorking = false;
+
+      if (!checkWinCondition()) {
+        const mode = parseInt(document.getElementById('modeSelect').value, 10);
+        if (mode === 3) {
+          setTimeout(processTurn, 250);
+        } else {
+          updateUI();
+        }
+      } else {
+        updateUI();
+      }
+    };
+
+    function captureCell(idx, player) {
+      owner[idx] = player;
+      zobristHash ^= (player === 1 ? ZOBRIST_P1[idx] : ZOBRIST_P2[idx]);
+
+      const cellColor = grid[idx];
+      if (adjCount1[idx] > 0) {
+        frontierColorCounts[0 + cellColor]--;
+      }
+      if (adjCount2[idx] > 0) {
+        frontierColorCounts[5 + cellColor]--;
+      }
+
+      const neighbors = NEIGHBORS[idx];
+      const targetAdj = player === 1 ? adjCount1 : adjCount2;
+      const offset = player === 1 ? 0 : 5;
+
+      for (let i = 0; i < neighbors.length; i++) {
+        const nIdx = neighbors[i];
+        targetAdj[nIdx]++;
+        if (targetAdj[nIdx] === 1 && owner[nIdx] === 0) {
+          frontierColorCounts[offset + grid[nIdx]]++;
+        }
+      }
+    }
+
+    function getCellColor(idx) {
+      if (owner[idx] === 1) return p1Color;
+      if (owner[idx] === 2) return p2Color;
+      return grid[idx];
+    }
+
+    function initBoard() {
+      for (let i = 0; i < TOTAL_CELLS; i++) {
+        grid[i] = Math.floor(Math.random() * 5);
+      }
+
+      owner.fill(0);
+      adjCount1.fill(0);
+      adjCount2.fill(0);
+      frontierColorCounts.fill(0);
+
+      p1Count = 0;
+      p2Count = 0;
+      zobristHash = 0;
+      globalCurrentPlayer = 1;
+      isGameOver = false;
+      isAIWorking = false;
+
+      p1Color = grid[0];
+      p2Color = grid[TOTAL_CELLS - 1];
+
+      floodInitial(0, 1, p1Color, p1Owned);
+      floodInitial(TOTAL_CELLS - 1, 2, p2Color, p2Owned);
+    }
+
+    function floodInitial(startIdx, player, color, ownedArray) {
+      if (owner[startIdx] !== 0) return;
+
+      captureCell(startIdx, player);
+
+      let head = 0;
+      let tail = 0;
+      BFS_QUEUE[tail++] = startIdx;
+
+      let count = 0;
+      ownedArray[count++] = startIdx;
+
+      while (head < tail) {
+        const curr = BFS_QUEUE[head++];
+        const neighbors = NEIGHBORS[curr];
+        for (let i = 0; i < neighbors.length; i++) {
+          const nIdx = neighbors[i];
+          if (owner[nIdx] === 0 && grid[nIdx] === color) {
+            captureCell(nIdx, player);
+            BFS_QUEUE[tail++] = nIdx;
+            ownedArray[count++] = nIdx;
+          }
+        }
+      }
+
+      if (player === 1) p1Count = count;
+      else p2Count = count;
+    }
+
+    function makeMove(player, newColor) {
+      if (player === 1) p1Color = newColor;
+      else p2Color = newColor;
+
+      const ownedList = player === 1 ? p1Owned : p2Owned;
+      const initialCount = player === 1 ? p1Count : p2Count;
+
+      let qHead = 0;
+      let qTail = 0;
+      let newlyCaptured = 0;
+
+      for (let i = 0; i < initialCount; i++) {
+        const cellIdx = ownedList[i];
+        const neighbors = NEIGHBORS[cellIdx];
+        for (let j = 0; j < neighbors.length; j++) {
+          const nIdx = neighbors[j];
+          if (owner[nIdx] === 0 && grid[nIdx] === newColor) {
+            captureCell(nIdx, player);
+            BFS_QUEUE[qTail++] = nIdx;
+            ownedList[initialCount + newlyCaptured++] = nIdx;
+          }
+        }
+      }
+
+      while (qHead < qTail) {
+        const cellIdx = BFS_QUEUE[qHead++];
+        const neighbors = NEIGHBORS[cellIdx];
+        for (let j = 0; j < neighbors.length; j++) {
+          const nIdx = neighbors[j];
+          if (owner[nIdx] === 0 && grid[nIdx] === newColor) {
+            captureCell(nIdx, player);
+            BFS_QUEUE[qTail++] = nIdx;
+            ownedList[initialCount + newlyCaptured++] = nIdx;
+          }
+        }
+      }
+
+      if (player === 1) p1Count += newlyCaptured;
+      else p2Count += newlyCaptured;
+    }
+
+    const canvas = document.getElementById('boardCanvas');
+    const ctx = canvas.getContext('2d');
+    const colorPicker = document.getElementById('colorPicker');
+    const statusBanner = document.getElementById('statusBanner');
+
+    const cellWidth = canvas.width / WIDTH;
+    const cellHeight = canvas.height / HEIGHT;
+
+    function drawBoard() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      for (let r = 0; r < HEIGHT; r++) {
+        for (let c = 0; c < WIDTH; c++) {
+          const idx = r * WIDTH + c;
+          const colorIdx = getCellColor(idx);
+          const x = c * cellWidth;
+          const y = r * cellHeight;
+
+          ctx.fillStyle = COLOR_HEX[colorIdx];
+          ctx.fillRect(x, y, cellWidth, cellHeight);
+
+          const ownerId = owner[idx];
+          if (ownerId === 1) {
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.7)';
+            ctx.beginPath();
+            ctx.arc(x + cellWidth / 2, y + cellHeight / 2, Math.min(cellWidth, cellHeight) * 0.2, 0, Math.PI * 2);
+            ctx.fill();
+          } else if (ownerId === 2) {
+            ctx.fillStyle = 'rgba(0, 0, 0, 0.7)';
+            ctx.beginPath();
+            ctx.arc(x + cellWidth / 2, y + cellHeight / 2, Math.min(cellWidth, cellHeight) * 0.2, 0, Math.PI * 2);
+            ctx.fill();
+          }
+
+          ctx.strokeStyle = 'rgba(0,0,0,0.1)';
+          ctx.strokeRect(x, y, cellWidth, cellHeight);
+        }
+      }
+    }
+
+    function setupColorPicker() {
+      colorPicker.innerHTML = '';
+      for (let c = 0; c < 5; c++) {
+        const btn = document.createElement('button');
+        btn.className = 'color-btn';
+        btn.style.backgroundColor = COLOR_HEX[c];
+        btn.innerText = COLOR_CHARS[c];
+        btn.dataset.color = c;
+        btn.addEventListener('click', () => handleHumanMove(c));
+        colorPicker.appendChild(btn);
+      }
+    }
+
+    function updateUI() {
+      drawBoard();
+
+      const p1PctVal = ((p1Count / TOTAL_CELLS) * 100).toFixed(1);
+      const p2PctVal = ((p2Count / TOTAL_CELLS) * 100).toFixed(1);
+
+      document.getElementById('p1Swatch').style.backgroundColor = COLOR_HEX[p1Color];
+      document.getElementById('p2Swatch').style.backgroundColor = COLOR_HEX[p2Color];
+
+      document.getElementById('p1Territory').innerText = `${p1Count} / ${TOTAL_CELLS} cells`;
+      document.getElementById('p2Territory').innerText = `${p2Count} / ${TOTAL_CELLS} cells`;
+
+      document.getElementById('p1Percent').innerText = `${p1PctVal}%`;
+      document.getElementById('p2Percent').innerText = `${p2PctVal}%`;
+
+      document.getElementById('p1Progress').style.width = `${p1PctVal}%`;
+      document.getElementById('p1Progress').style.backgroundColor = COLOR_HEX[p1Color];
+
+      document.getElementById('p2Progress').style.width = `${p2PctVal}%`;
+      document.getElementById('p2Progress').style.backgroundColor = COLOR_HEX[p2Color];
+
+      document.getElementById('p1Card').classList.toggle('active', globalCurrentPlayer === 1 && !isGameOver);
+      document.getElementById('p2Card').classList.toggle('active', globalCurrentPlayer === 2 && !isGameOver);
+
+      const buttons = colorPicker.children;
+      const mode = parseInt(document.getElementById('modeSelect').value, 10);
+      const isHumanTurn = !isGameOver && !isAIWorking && ((mode === 1 && globalCurrentPlayer === 1) || mode === 2);
+
+      for (let btn of buttons) {
+        const c = parseInt(btn.dataset.color, 10);
+        const isValid = c !== p1Color && c !== p2Color;
+        btn.disabled = !isHumanTurn || !isValid;
+      }
+    }
+
+    function checkWinCondition() {
+      if (p1Count >= TARGET_WIN || p2Count >= TARGET_WIN) {
+        isGameOver = true;
+        const winner = p1Count >= TARGET_WIN ? 1 : 2;
+        statusBanner.innerText = `GAME OVER! Player ${winner} Wins!`;
+        return true;
+      }
+      return false;
+    }
+
+    function handleHumanMove(colorInt) {
+      if (isGameOver || isAIWorking) return;
+
+      makeMove(globalCurrentPlayer, colorInt);
+      globalCurrentPlayer = 3 - globalCurrentPlayer;
+
+      if (!checkWinCondition()) {
+        processTurn();
+      } else {
+        updateUI();
+      }
+    }
+
+    function processTurn() {
+      updateUI();
+      if (isGameOver) return;
+
+      const mode = parseInt(document.getElementById('modeSelect').value, 10);
+      const isAITurn = (mode === 1 && globalCurrentPlayer === 2) || mode === 3;
+
+      if (isAITurn) {
+        isAIWorking = true;
+        const maxDepth = parseInt(document.getElementById('depthSelect').value, 10);
+        const timeLimitMs = parseInt(document.getElementById('timeSelect').value, 10);
+
+        statusBanner.innerText = `Player ${globalCurrentPlayer} (AI) calculating (Max Depth ${maxDepth}, Time Cap ${timeLimitMs}ms)...`;
+
+        aiWorker.postMessage({
+          type: 'COMPUTE_MOVE',
+          player: globalCurrentPlayer,
+          maxDepth: maxDepth,
+          timeLimitMs: timeLimitMs,
+          state: {
+            grid: grid,
+            owner: owner,
+            p1Owned: p1Owned,
+            p2Owned: p2Owned,
+            adjCount1: adjCount1,
+            adjCount2: adjCount2,
+            frontierColorCounts: frontierColorCounts,
+            p1Count: p1Count,
+            p2Count: p2Count,
+            p1Color: p1Color,
+            p2Color: p2Color,
+            zobristHash: zobristHash
+          }
+        });
+      } else {
+        statusBanner.innerText = `Player ${globalCurrentPlayer}'s Turn`;
+      }
+    }
+
+    function startNewGame() {
+      initBoard();
+      setupColorPicker();
+      processTurn();
+    }
+
+    document.getElementById('restartBtn').addEventListener('click', startNewGame);
+    document.getElementById('modeSelect').addEventListener('change', startNewGame);
+
+    startNewGame();
+  </script>
+</body>
+</html>
