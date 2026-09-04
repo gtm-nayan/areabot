@@ -12,6 +12,11 @@ const QUIESCENCE_CAPTURE_THRESHOLD = 1;
 const PVS_NULL_DELTA = 1.0;
 const ASPIRATION_INITIAL_DELTA = 50;
 const ASPIRATION_MAX_DELTA = 500;
+const TERRITORY_WEIGHT = 5;
+const MOBILITY_WEIGHT = 30;
+const FRONTIER_WEIGHT = 4;
+const SUFFOCATION_PENALTY = 80;
+const SUFFOCATION_UNOWNED_MIN = 50;
 
 export class AreaEngine {
   constructor(board) {
@@ -23,7 +28,7 @@ export class AreaEngine {
     this.moveOrderBuffer = new Int8Array(3);
     this.moveScoreBuffer = new Float32Array(3);
     this.movesBuffer = new Int8Array(3);
-    this.rootMoveScores = new Float32Array(3);
+    this.rootMoveScores = new Float32Array(5);
     this.searchPositionKey = 0;
   }
 
@@ -137,8 +142,9 @@ export class AreaEngine {
     const myOffset = rootPlayer === 1 ? 0 : 5;
     const oppOffset = rootPlayer === 1 ? 5 : 0;
     const oppPlayer = 3 - rootPlayer;
+    const unowned = TOTAL_CELLS - p1Count - p2Count;
 
-    let score = (myCount - oppCount) * 10.0;
+    let score = (myCount - oppCount) * TERRITORY_WEIGHT;
 
     if (myCount >= TARGET_WIN - 30) {
       score += (myCount - TARGET_WIN) * 40.0;
@@ -149,24 +155,23 @@ export class AreaEngine {
 
     const maxOppCapture = this.maxCaptureForPlayer(oppPlayer);
     const maxMyCapture = this.maxCaptureForPlayer(rootPlayer);
-    score -= maxOppCapture * 8.0;
-    score += maxMyCapture * 4.0;
+    score += (maxMyCapture - maxOppCapture) * MOBILITY_WEIGHT;
 
-    let maxOppGain = 0;
+    let oppGainSum = 0;
     let myGainSum = 0;
 
     for (let c = 0; c < 5; c++) {
       if (c === p1Color || c === p2Color) continue;
 
-      const oppGain = frontierColorCounts[oppOffset + c];
-      const myGain = frontierColorCounts[myOffset + c];
-
-      myGainSum += myGain;
-      if (oppGain > maxOppGain) maxOppGain = oppGain;
+      oppGainSum += frontierColorCounts[oppOffset + c];
+      myGainSum += frontierColorCounts[myOffset + c];
     }
 
-    score -= maxOppGain * 1.0;
-    score += myGainSum * 0.5;
+    score += (myGainSum - oppGainSum) * FRONTIER_WEIGHT;
+
+    if (maxMyCapture === 0 && unowned > SUFFOCATION_UNOWNED_MIN) {
+      score -= SUFFOCATION_PENALTY;
+    }
 
     return score;
   }
@@ -550,8 +555,12 @@ export class AreaEngine {
     this.beginSearch(timeLimitMs);
 
     const moveCount = this.board.getValidMoves(this.movesBuffer);
+    const rootColors = new Int8Array(moveCount);
+    for (let i = 0; i < moveCount; i++) {
+      rootColors[i] = this.movesBuffer[i];
+    }
 
-    let bestMove = this.movesBuffer[0];
+    let bestMove = rootColors[0];
     let bestVal = -Infinity;
     let reachedDepth = 0;
     this.rootMoveScores.fill(-Infinity);
@@ -559,13 +568,16 @@ export class AreaEngine {
     for (let currentDepth = 1; currentDepth <= maxTargetDepth; currentDepth++) {
       let bestMoveCurrentDepth = -1;
       let bestValCurrentDepth = -Infinity;
+      let bestCaptureCurrentDepth = -1;
       const searchDepth = currentDepth - 1;
 
       const rootScores = currentDepth >= 2 ? this.rootMoveScores : null;
+      this.board.getValidMoves(this.movesBuffer);
       this.orderMoves(this.movesBuffer, moveCount, player, bestMove, rootScores);
+      const orderedColors = this.copyOrderedMoves(moveCount);
 
       for (let i = 0; i < moveCount; i++) {
-        const color = this.moveOrderBuffer[i];
+        const color = orderedColors[i];
         const mInfo = this.board.makeMove(player, color);
         let val;
 
@@ -597,8 +609,13 @@ export class AreaEngine {
 
         this.rootMoveScores[color] = val;
 
-        if (val > bestValCurrentDepth) {
+        const captures = mInfo.newlyCapturedCount;
+        if (
+          val > bestValCurrentDepth ||
+          (val === bestValCurrentDepth && captures > bestCaptureCurrentDepth)
+        ) {
           bestValCurrentDepth = val;
+          bestCaptureCurrentDepth = captures;
           bestMoveCurrentDepth = color;
         }
       }
@@ -612,6 +629,15 @@ export class AreaEngine {
       if (bestVal > WIN_SCORE - 1000) break;
     }
 
-    return { bestMove, depthReached: reachedDepth, nodes: this.nodeCount };
+    const moveScores = [];
+    for (let i = 0; i < moveCount; i++) {
+      const color = rootColors[i];
+      moveScores.push({
+        rootMove: color,
+        score: this.rootMoveScores[color],
+      });
+    }
+
+    return { bestMove, depthReached: reachedDepth, nodes: this.nodeCount, moveScores };
   }
 }

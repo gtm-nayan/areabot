@@ -1,12 +1,10 @@
-import { createBoardState, getValidMovesFromColors } from '../engine/board.js';
+import { createBoardState } from '../engine/board.js';
 import { getGameResult } from '../engine/game-result.js';
 import { createGameRecorder } from '../engine/game-record.js';
 import { GreedyEngine } from '../engine/greedy-engine.js';
 import { COLOR_NAMES } from '../engine/config.js';
 import { COLOR_CHARS } from './constants.js';
 import { createUI } from './ui.js';
-
-const PARALLEL_WORKERS = 3;
 
 export function createGame(elements) {
   const board = createBoardState();
@@ -20,9 +18,34 @@ export function createGame(elements) {
   let recorder = createGameRecorder();
   let finalizedRecord = null;
 
-  const aiWorkers = Array.from({ length: PARALLEL_WORKERS }, () =>
-    new Worker(new URL('../engine/worker.js', import.meta.url), { type: 'module' })
-  );
+  const aiWorker = new Worker(new URL('../engine/worker.js', import.meta.url), {
+    type: 'module',
+  });
+
+  aiWorker.onmessage = function (e) {
+    const msg = e.data;
+    if (msg.requestId !== searchRequestId) return;
+
+    if (msg.type === 'MOVE_RESULT') {
+      if (pendingSearch?.mode === 'training') {
+        finishTrainingEval(msg.moveScores ?? []);
+        pendingSearch = null;
+        return;
+      }
+
+      if (pendingSearch?.mode === 'ai') {
+        finishSmartMove({
+          bestMove: msg.bestMove,
+          depthReached: msg.depthReached,
+          nodes: msg.nodes,
+          elapsed: msg.elapsed,
+        });
+        pendingSearch = null;
+      }
+    }
+  };
+
+  let pendingSearch = null;
 
   function getMode() {
     return parseInt(elements.modeSelect.value, 10);
@@ -101,7 +124,7 @@ export function createGame(elements) {
     const nps = Math.round(res.nodes / (res.elapsed || 0.001));
 
     ui.setStatus(
-      `AI selected ${chosenChar} (${COLOR_NAMES[res.bestMove]}) [Depth ${res.depthReached}] in ${elapsed}s (${res.nodes} nodes, ${nps} N/s, ${res.workersUsed} workers)`
+      `AI selected ${chosenChar} (${COLOR_NAMES[res.bestMove]}) [Depth ${res.depthReached}] in ${elapsed}s (${res.nodes} nodes, ${nps} N/s)`
     );
 
     recorder.recordMove(res.bestMove);
@@ -136,65 +159,32 @@ export function createGame(elements) {
     finishGreedyMove({ ...res, elapsed });
   }
 
-  function runParallelSearch(player, maxDepth, timeLimitMs, state, onComplete) {
-    searchRequestId++;
-    const requestId = searchRequestId;
-
+  function runIterativeSearch(player, maxDepth, timeLimitMs, mode) {
     const moves = new Int8Array(3);
-    const moveCount = getValidMovesFromColors(state.p1Color, state.p2Color, moves);
+    const moveCount = board.getValidMoves(moves);
 
     if (moveCount === 0) {
-      onComplete({ moveCount: 0, results: [], elapsed: 0, workersUsed: 0 });
-      return;
-    }
-
-    if (moveCount === 1) {
-      onComplete({
-        moveCount: 1,
-        results: [{ rootMove: moves[0], score: 0, depthReached: 0, nodes: 0 }],
-        elapsed: 0,
-        workersUsed: 1,
-      });
-      return;
-    }
-
-    const t0 = performance.now();
-    let completed = 0;
-    const results = [];
-
-    function onWorkerMessage(e) {
-      const msg = e.data;
-      if (msg.requestId !== requestId) return;
-
-      results.push({
-        rootMove: msg.rootMove,
-        score: msg.score,
-        depthReached: msg.depthReached,
-        nodes: msg.nodes,
-      });
-
-      completed++;
-      if (completed === moveCount) {
-        const elapsed = (performance.now() - t0) / 1000;
-        onComplete({ moveCount, results, elapsed, workersUsed: moveCount });
+      if (mode === 'ai') {
+        isAIWorking = false;
+        checkGameOver();
+        ui.update(board, currentPlayer, isGameOver, isAIWorking, getMode());
+      } else {
+        finishTrainingEval([]);
       }
+      return;
     }
 
-    for (let i = 0; i < PARALLEL_WORKERS; i++) {
-      aiWorkers[i].onmessage = onWorkerMessage;
-    }
+    searchRequestId++;
+    pendingSearch = { mode, requestId: searchRequestId };
 
-    for (let i = 0; i < moveCount; i++) {
-      aiWorkers[i].postMessage({
-        type: 'COMPUTE_ROOT_MOVE',
-        requestId,
-        player,
-        rootMove: moves[i],
-        maxDepth,
-        timeLimitMs,
-        state,
-      });
-    }
+    aiWorker.postMessage({
+      type: 'COMPUTE_MOVE',
+      requestId: searchRequestId,
+      player,
+      maxDepth,
+      timeLimitMs,
+      state: board.getStateSnapshot(),
+    });
   }
 
   function runGreedyTrainingEval(player) {
@@ -242,15 +232,7 @@ export function createGame(elements) {
     const timeLimitMs = getTimeLimitMs();
     ui.setStatus(`Evaluating moves for Player ${player} (Depth ${maxDepth})...`);
 
-    runParallelSearch(player, maxDepth, timeLimitMs, board.getStateSnapshot(), (res) => {
-      if (res.moveCount === 0) {
-        isAIWorking = false;
-        checkGameOver();
-        ui.update(board, currentPlayer, isGameOver, isAIWorking, getMode());
-        return;
-      }
-      finishTrainingEval(res.results);
-    });
+    runIterativeSearch(player, maxDepth, timeLimitMs, 'training');
   }
 
   function runSmartAIMove(player) {
@@ -258,39 +240,10 @@ export function createGame(elements) {
     const timeLimitMs = getTimeLimitMs();
 
     ui.setStatus(
-      `Player ${player} (AI) calculating in parallel (Max Depth ${maxDepth}, Time Cap ${timeLimitMs}ms)...`
+      `Player ${player} (AI) calculating (Max Depth ${maxDepth}, Time Cap ${timeLimitMs}ms)...`
     );
 
-    runParallelSearch(player, maxDepth, timeLimitMs, board.getStateSnapshot(), (res) => {
-      if (res.moveCount === 0) {
-        isAIWorking = false;
-        checkGameOver();
-        ui.update(board, currentPlayer, isGameOver, isAIWorking, getMode());
-        return;
-      }
-
-      let bestMove = res.results[0].rootMove;
-      let bestScore = -Infinity;
-      let totalNodes = 0;
-      let maxDepthReached = 0;
-
-      for (const r of res.results) {
-        totalNodes += r.nodes;
-        maxDepthReached = Math.max(maxDepthReached, r.depthReached);
-        if (r.score > bestScore) {
-          bestScore = r.score;
-          bestMove = r.rootMove;
-        }
-      }
-
-      finishSmartMove({
-        bestMove,
-        depthReached: maxDepthReached,
-        nodes: totalNodes,
-        elapsed: res.elapsed,
-        workersUsed: res.workersUsed,
-      });
-    });
+    runIterativeSearch(player, maxDepth, timeLimitMs, 'ai');
   }
 
   function handleHumanMove(colorInt) {
@@ -350,6 +303,7 @@ export function createGame(elements) {
 
   function startNewGame() {
     searchRequestId++;
+    pendingSearch = null;
     const initStrategy = getInitStrategy();
     board.initBoard(initStrategy);
     recorder = createGameRecorder({ mode: getMode(), engine: getEngineType() });
@@ -358,9 +312,7 @@ export function createGame(elements) {
     currentPlayer = 1;
     isGameOver = false;
     isAIWorking = false;
-    for (const worker of aiWorkers) {
-      worker.postMessage({ type: 'RESET_TT' });
-    }
+    aiWorker.postMessage({ type: 'RESET_TT' });
     updateEngineControls();
     ui.setupColorPicker(handleHumanMove);
     processTurn();
