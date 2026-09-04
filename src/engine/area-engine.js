@@ -4,9 +4,14 @@ import { TranspositionTable, TT_EXACT, TT_LOWER, TT_UPPER } from './transpositio
 
 const WIN_SCORE = 100000;
 const ORDER_TT_BONUS = 10000;
+const ORDER_CAPTURE_WEIGHT = 10;
+const ORDER_DENIAL_WEIGHT = 6;
 const CAPTURE_EXTEND_THRESHOLD = 20;
 const MAX_QUIESCENCE_DEPTH = 6;
 const QUIESCENCE_CAPTURE_THRESHOLD = 1;
+const PVS_NULL_DELTA = 1.0;
+const ASPIRATION_INITIAL_DELTA = 50;
+const ASPIRATION_MAX_DELTA = 500;
 
 export class AreaEngine {
   constructor(board) {
@@ -18,6 +23,57 @@ export class AreaEngine {
     this.moveOrderBuffer = new Int8Array(3);
     this.moveScoreBuffer = new Float32Array(3);
     this.movesBuffer = new Int8Array(3);
+    this.rootMoveScores = new Float32Array(3);
+    this.searchPositionKey = 0;
+  }
+
+  prepareForSearch(state) {
+    const positionKey = TranspositionTable.packPositionKey(state);
+    if (positionKey !== this.searchPositionKey) {
+      this.searchPositionKey = positionKey;
+      this.tt.newGeneration();
+    }
+  }
+
+  resetTranspositionTable() {
+    this.searchPositionKey = 0;
+    this.tt.clear();
+  }
+
+  alphaBetaAspiration(depth, prevScore, isMaximizing, rootPlayer) {
+    if (depth === 0) {
+      return this.alphaBeta(0, -Infinity, Infinity, isMaximizing, rootPlayer);
+    }
+
+    let delta = ASPIRATION_INITIAL_DELTA;
+
+    while (true) {
+      const alpha = prevScore - delta;
+      const beta = prevScore + delta;
+      const score = this.alphaBeta(depth, alpha, beta, isMaximizing, rootPlayer);
+
+      if (this.timeOut || score === null) {
+        return score;
+      }
+
+      if (score <= alpha) {
+        delta *= 2;
+        if (delta > ASPIRATION_MAX_DELTA) {
+          return this.alphaBeta(depth, -Infinity, Infinity, isMaximizing, rootPlayer);
+        }
+        continue;
+      }
+
+      if (score >= beta) {
+        delta *= 2;
+        if (delta > ASPIRATION_MAX_DELTA) {
+          return this.alphaBeta(depth, -Infinity, Infinity, isMaximizing, rootPlayer);
+        }
+        continue;
+      }
+
+      return score;
+    }
   }
 
   copyOrderedMoves(moveCount) {
@@ -115,22 +171,7 @@ export class AreaEngine {
     return score;
   }
 
-  orderMoves(moves, moveCount, player, ttMove) {
-    const { frontierColorCounts } = this.board;
-    const myOffset = player === 1 ? 0 : 5;
-    const opp = 3 - player;
-    const oppOffset = opp === 1 ? 0 : 5;
-
-    for (let i = 0; i < moveCount; i++) {
-      const color = moves[i];
-      const gain = frontierColorCounts[myOffset + color];
-      const denial = frontierColorCounts[oppOffset + color];
-      let orderScore = gain + denial * 1.5;
-      if (color === ttMove) orderScore += ORDER_TT_BONUS;
-      this.moveOrderBuffer[i] = color;
-      this.moveScoreBuffer[i] = orderScore;
-    }
-
+  sortMoveBuffer(moveCount) {
     for (let i = 1; i < moveCount; i++) {
       const color = this.moveOrderBuffer[i];
       const orderScore = this.moveScoreBuffer[i];
@@ -145,32 +186,96 @@ export class AreaEngine {
     }
   }
 
-  orderMovesByCapture(moves, moveCount, player) {
+  orderMoves(moves, moveCount, player, ttMove = -1, rootScores = null, capturesOnly = false) {
+    const oppOffset = (3 - player) === 1 ? 0 : 5;
+    const { frontierColorCounts } = this.board;
+    const countBefore = player === 1 ? this.board.p1Count : this.board.p2Count;
+
     for (let i = 0; i < moveCount; i++) {
       const color = moves[i];
-      const mInfo = this.board.makeMove(player, color);
+      let orderScore;
+
+      if (rootScores !== null && rootScores[color] > -Infinity) {
+        orderScore = rootScores[color];
+        if (color === ttMove) orderScore += ORDER_TT_BONUS;
+      } else {
+        const denial = capturesOnly ? 0 : frontierColorCounts[oppOffset + color];
+        const mInfo = this.board.makeMove(player, color);
+        orderScore = mInfo.newlyCapturedCount * ORDER_CAPTURE_WEIGHT;
+        if (!capturesOnly) {
+          orderScore += denial * ORDER_DENIAL_WEIGHT;
+        }
+        if (countBefore + mInfo.newlyCapturedCount >= TARGET_WIN) {
+          orderScore += WIN_SCORE;
+        }
+        if (color === ttMove) {
+          orderScore += ORDER_TT_BONUS;
+        }
+        this.board.unmakeMove(
+          player,
+          mInfo.oldColor,
+          mInfo.startUndoPtr,
+          mInfo.newlyCapturedCount
+        );
+      }
+
       this.moveOrderBuffer[i] = color;
-      this.moveScoreBuffer[i] = mInfo.newlyCapturedCount;
-      this.board.unmakeMove(
-        player,
-        mInfo.oldColor,
-        mInfo.startUndoPtr,
-        mInfo.newlyCapturedCount
-      );
+      this.moveScoreBuffer[i] = orderScore;
     }
 
-    for (let i = 1; i < moveCount; i++) {
-      const color = this.moveOrderBuffer[i];
-      const orderScore = this.moveScoreBuffer[i];
-      let j = i;
-      while (j > 0 && this.moveScoreBuffer[j - 1] < orderScore) {
-        this.moveOrderBuffer[j] = this.moveOrderBuffer[j - 1];
-        this.moveScoreBuffer[j] = this.moveScoreBuffer[j - 1];
-        j--;
-      }
-      this.moveOrderBuffer[j] = color;
-      this.moveScoreBuffer[j] = orderScore;
+    this.sortMoveBuffer(moveCount);
+  }
+
+  searchQuiescenceChild(alpha, beta, childIsMaximizing, rootPlayer, qdepth, nullWindow) {
+    if (!nullWindow) {
+      return this.quiescence(alpha, beta, childIsMaximizing, rootPlayer, qdepth);
     }
+
+    if (childIsMaximizing) {
+      let evalVal = this.quiescence(alpha, alpha + PVS_NULL_DELTA, childIsMaximizing, rootPlayer, qdepth);
+      if (evalVal !== null && evalVal > alpha && evalVal < beta) {
+        evalVal = this.quiescence(alpha, beta, childIsMaximizing, rootPlayer, qdepth);
+      }
+      return evalVal;
+    }
+
+    let evalVal = this.quiescence(beta - PVS_NULL_DELTA, beta, childIsMaximizing, rootPlayer, qdepth);
+    if (evalVal !== null && evalVal < beta && evalVal > alpha) {
+      evalVal = this.quiescence(alpha, beta, childIsMaximizing, rootPlayer, qdepth);
+    }
+    return evalVal;
+  }
+
+  searchAlphaBetaChild(childDepth, alpha, beta, childIsMaximizing, rootPlayer, nullWindow) {
+    if (!nullWindow) {
+      return this.alphaBeta(childDepth, alpha, beta, childIsMaximizing, rootPlayer);
+    }
+
+    if (childIsMaximizing) {
+      let evalVal = this.alphaBeta(
+        childDepth,
+        alpha,
+        alpha + PVS_NULL_DELTA,
+        childIsMaximizing,
+        rootPlayer
+      );
+      if (evalVal !== null && evalVal > alpha && evalVal < beta) {
+        evalVal = this.alphaBeta(childDepth, alpha, beta, childIsMaximizing, rootPlayer);
+      }
+      return evalVal;
+    }
+
+    let evalVal = this.alphaBeta(
+      childDepth,
+      beta - PVS_NULL_DELTA,
+      beta,
+      childIsMaximizing,
+      rootPlayer
+    );
+    if (evalVal !== null && evalVal < beta && evalVal > alpha) {
+      evalVal = this.alphaBeta(childDepth, alpha, beta, childIsMaximizing, rootPlayer);
+    }
+    return evalVal;
   }
 
   quiescence(alpha, beta, isMaximizing, rootPlayer, qdepth) {
@@ -197,7 +302,7 @@ export class AreaEngine {
 
     const currentPlayer = isMaximizing ? rootPlayer : 3 - rootPlayer;
     const moveCount = this.board.getValidMoves(this.movesBuffer);
-    this.orderMovesByCapture(this.movesBuffer, moveCount, currentPlayer);
+    this.orderMoves(this.movesBuffer, moveCount, currentPlayer, -1, null, true);
     const orderedColors = this.copyOrderedMoves(moveCount);
 
     if (isMaximizing) {
@@ -217,7 +322,14 @@ export class AreaEngine {
           continue;
         }
 
-        const evalVal = this.quiescence(alpha, beta, false, rootPlayer, qdepth + 1);
+        const evalVal = this.searchQuiescenceChild(
+          alpha,
+          beta,
+          false,
+          rootPlayer,
+          qdepth + 1,
+          i > 0
+        );
         this.board.unmakeMove(
           currentPlayer,
           mInfo.oldColor,
@@ -251,7 +363,14 @@ export class AreaEngine {
         continue;
       }
 
-      const evalVal = this.quiescence(alpha, beta, true, rootPlayer, qdepth + 1);
+      const evalVal = this.searchQuiescenceChild(
+        alpha,
+        beta,
+        true,
+        rootPlayer,
+        qdepth + 1,
+        i > 0
+      );
       this.board.unmakeMove(
         currentPlayer,
         mInfo.oldColor,
@@ -314,12 +433,13 @@ export class AreaEngine {
         const mInfo = this.board.makeMove(currentPlayer, color);
         const extension =
           mInfo.newlyCapturedCount >= CAPTURE_EXTEND_THRESHOLD ? 1 : 0;
-        const evalVal = this.alphaBeta(
+        const evalVal = this.searchAlphaBetaChild(
           depth - 1 + extension,
           alpha,
           beta,
           false,
-          rootPlayer
+          rootPlayer,
+          i > 0
         );
         this.board.unmakeMove(
           currentPlayer,
@@ -351,12 +471,13 @@ export class AreaEngine {
       const mInfo = this.board.makeMove(currentPlayer, color);
       const extension =
         mInfo.newlyCapturedCount >= CAPTURE_EXTEND_THRESHOLD ? 1 : 0;
-      const evalVal = this.alphaBeta(
+      const evalVal = this.searchAlphaBetaChild(
         depth - 1 + extension,
         alpha,
         beta,
         true,
-        rootPlayer
+        rootPlayer,
+        i > 0
       );
       this.board.unmakeMove(
         currentPlayer,
@@ -399,12 +520,18 @@ export class AreaEngine {
 
     let bestScore = -Infinity;
     let reachedDepth = 0;
+    let prevScore = 0;
 
     for (let currentDepth = 1; currentDepth <= maxTargetDepth; currentDepth++) {
-      const score = this.alphaBeta(currentDepth - 1, -Infinity, Infinity, false, player);
+      const searchDepth = currentDepth - 1;
+      const score =
+        currentDepth === 1
+          ? this.alphaBeta(searchDepth, -Infinity, Infinity, false, player)
+          : this.alphaBetaAspiration(searchDepth, prevScore, false, player);
       if (this.timeOut || score === null) break;
 
       bestScore = score;
+      prevScore = score;
       reachedDepth = currentDepth;
 
       if (Math.abs(score) > WIN_SCORE - 1000) break;
@@ -427,17 +554,38 @@ export class AreaEngine {
     let bestMove = this.movesBuffer[0];
     let bestVal = -Infinity;
     let reachedDepth = 0;
+    this.rootMoveScores.fill(-Infinity);
 
     for (let currentDepth = 1; currentDepth <= maxTargetDepth; currentDepth++) {
       let bestMoveCurrentDepth = -1;
       let bestValCurrentDepth = -Infinity;
+      const searchDepth = currentDepth - 1;
 
-      this.orderMoves(this.movesBuffer, moveCount, player, bestMove);
+      const rootScores = currentDepth >= 2 ? this.rootMoveScores : null;
+      this.orderMoves(this.movesBuffer, moveCount, player, bestMove, rootScores);
 
       for (let i = 0; i < moveCount; i++) {
         const color = this.moveOrderBuffer[i];
         const mInfo = this.board.makeMove(player, color);
-        const val = this.alphaBeta(currentDepth - 1, -Infinity, Infinity, false, player);
+        let val;
+
+        if (currentDepth === 1) {
+          val = this.alphaBeta(searchDepth, -Infinity, Infinity, false, player);
+        } else if (i === 0) {
+          val = this.alphaBetaAspiration(searchDepth, this.rootMoveScores[color], false, player);
+        } else {
+          val = this.alphaBeta(
+            searchDepth,
+            bestValCurrentDepth,
+            bestValCurrentDepth + PVS_NULL_DELTA,
+            false,
+            player
+          );
+          if (val !== null && val > bestValCurrentDepth) {
+            val = this.alphaBetaAspiration(searchDepth, val, false, player);
+          }
+        }
+
         this.board.unmakeMove(
           player,
           mInfo.oldColor,
@@ -446,6 +594,8 @@ export class AreaEngine {
         );
 
         if (this.timeOut || val === null) break;
+
+        this.rootMoveScores[color] = val;
 
         if (val > bestValCurrentDepth) {
           bestValCurrentDepth = val;

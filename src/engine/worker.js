@@ -7,10 +7,15 @@ const engine = new AreaEngine(board);
 self.onmessage = function (e) {
   const { type, state, player, maxDepth, timeLimitMs, requestId } = e.data;
 
+  if (type === 'RESET_TT') {
+    engine.resetTranspositionTable();
+    return;
+  }
+
   if (type === 'COMPUTE_ROOT_MOVE') {
     const { rootMove } = e.data;
     board.syncState(state);
-    engine.tt.clear();
+    engine.prepareForSearch(state);
     engine.beginSearch(timeLimitMs);
     const t0 = performance.now();
     const res = engine.searchRootMove(player, rootMove, maxDepth);
@@ -29,7 +34,7 @@ self.onmessage = function (e) {
 
   if (type === 'COMPUTE_MOVE') {
     board.syncState(state);
-    engine.tt.clear();
+    engine.prepareForSearch(state);
     const t0 = performance.now();
     const res = engine.getBestMoveIterative(player, maxDepth, timeLimitMs);
     const elapsed = (performance.now() - t0) / 1000;

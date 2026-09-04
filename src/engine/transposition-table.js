@@ -13,6 +13,8 @@ export class TranspositionTable {
     this.score = new Float32Array(TT_SIZE);
     this.flag = new Uint8Array(TT_SIZE);
     this.bestMove = new Int8Array(TT_SIZE);
+    this.age = new Uint32Array(TT_SIZE);
+    this.generation = 1;
   }
 
   clear() {
@@ -20,6 +22,25 @@ export class TranspositionTable {
     this.depth.fill(0);
     this.flag.fill(TT_EMPTY);
     this.bestMove.fill(-1);
+    this.age.fill(0);
+    this.generation = 1;
+  }
+
+  newGeneration() {
+    this.generation++;
+    if (this.generation === 0) {
+      this.clear();
+    }
+  }
+
+  static packPositionKey(state) {
+    return (
+      (state.zobristHash ^
+        ((state.p1Color * 0x9e3779b1) >>> 0) ^
+        ((state.p2Color * 0x85ebca6b) >>> 0) ^
+        ((state.p1Count * 0xc2b2ae35) >>> 0) ^
+        ((state.p2Count * 0x27d4eb2f) >>> 0)) >>> 0
+    );
   }
 
   static packKey(zobristHash, p1Color, p2Color, isMaximizing) {
@@ -33,8 +54,8 @@ export class TranspositionTable {
 
   probe(key, depth, alpha, beta) {
     const idx = key & TT_MASK;
-    if (this.keys[idx] !== key) {
-      return { hit: false, bestMove: this.bestMove[idx] };
+    if (this.keys[idx] !== key || this.age[idx] !== this.generation) {
+      return { hit: false, bestMove: -1 };
     }
 
     const storedMove = this.bestMove[idx];
@@ -60,11 +81,16 @@ export class TranspositionTable {
 
   store(key, depth, score, flag, move) {
     const idx = key & TT_MASK;
-    if (this.keys[idx] === key && this.depth[idx] > depth) {
+    if (
+      this.keys[idx] === key &&
+      this.age[idx] === this.generation &&
+      this.depth[idx] > depth
+    ) {
       return;
     }
 
     this.keys[idx] = key;
+    this.age[idx] = this.generation;
     this.depth[idx] = depth;
     this.score[idx] = score;
     this.flag[idx] = flag;

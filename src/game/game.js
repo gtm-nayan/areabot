@@ -358,6 +358,9 @@ export function createGame(elements) {
     currentPlayer = 1;
     isGameOver = false;
     isAIWorking = false;
+    for (const worker of aiWorkers) {
+      worker.postMessage({ type: 'RESET_TT' });
+    }
     updateEngineControls();
     ui.setupColorPicker(handleHumanMove);
     processTurn();
