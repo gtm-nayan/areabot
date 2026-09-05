@@ -1,6 +1,8 @@
 import { WIDTH, HEIGHT, TOTAL_CELLS } from '../engine/config.js';
 import { COLOR_HEX } from './constants.js';
 
+const COLOR_LABELS = ['B', 'Y', 'G', 'P', 'R'];
+
 const DISPLAY_WIDTH = 800;
 const DISPLAY_HEIGHT = 540;
 const CELL_WIDTH = DISPLAY_WIDTH / WIDTH;
@@ -21,9 +23,14 @@ export function createUI(elements) {
     p2Progress,
     p1Card,
     p2Card,
+    moveLog,
+    undoBtn,
+    redoBtn,
+    resumeBtn,
   } = elements;
 
   const ctx = canvas.getContext('2d');
+  let moveLogHandlers = null;
 
   function setupCanvas() {
     const dpr = window.devicePixelRatio || 1;
@@ -199,10 +206,145 @@ export function createUI(elements) {
     statusBanner.innerText = text;
   }
 
+  function formatEngineScore(score, matePlies) {
+    if (matePlies !== null && matePlies !== undefined) {
+      if (score > 90000) return `Win in ${matePlies}`;
+      if (score < -90000) return `Loss in ${matePlies}`;
+    }
+    if (score > 90000) return 'Win';
+    if (score < -90000) return 'Loss';
+    const rounded = Math.round(score);
+    return rounded >= 0 ? `+${rounded}` : `${rounded}`;
+  }
+
+  function renderEngineEvaluations(evaluations, chosenColor) {
+    const sorted = [...evaluations].sort((a, b) => a.color - b.color);
+    const parts = sorted.map((ev) => {
+      const label = COLOR_LABELS[ev.color];
+      const score = formatEngineScore(ev.score, ev.matePlies);
+      const chosen = ev.color === chosenColor ? ' chosen' : '';
+      return `<span class="eval-chip${chosen}"><span class="eval-color" style="background:${COLOR_HEX[ev.color]}">${label}</span> ${score} <span class="eval-detail">(${ev.captures} cap, ${ev.oppDenied} deny · 1st move)</span></span>`;
+    });
+    return parts.join('');
+  }
+
+  function createCopyButton(ply) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'log-btn log-copy';
+    btn.textContent = 'Copy';
+    btn.title = 'Copy game record JSON';
+    btn.addEventListener('click', (event) => {
+      event.stopPropagation();
+      moveLogHandlers?.onCopyState(ply);
+    });
+    return btn;
+  }
+
+  function renderStartEntry(historyIndex) {
+    const row = document.createElement('div');
+    row.className = 'move-log-entry move-log-start';
+    if (historyIndex === 0) row.classList.add('active');
+
+    const main = document.createElement('div');
+    main.className = 'move-log-main';
+    main.innerHTML = `<span class="move-ply">0.</span> <span class="move-player">Start</span>`;
+
+    const actions = document.createElement('div');
+    actions.className = 'move-log-actions';
+    actions.appendChild(createCopyButton(0));
+
+    main.appendChild(actions);
+    row.appendChild(main);
+
+    row.addEventListener('click', () => moveLogHandlers?.onGoToPly(0));
+    return row;
+  }
+
+  function renderMoveEntry(entry, ply, historyIndex) {
+    const row = document.createElement('div');
+    row.className = `move-log-entry player-${entry.player}${entry.isEngine ? ' engine-move' : ''}`;
+    if (ply === historyIndex) row.classList.add('active');
+    if (ply > historyIndex) row.classList.add('future');
+
+    const colorLabel = COLOR_LABELS[entry.color];
+    const playerLabel = entry.isEngine ? `P${entry.player} (Greedy)` : `P${entry.player}`;
+
+    const main = document.createElement('div');
+    main.className = 'move-log-main';
+    main.innerHTML = `<span class="move-ply">${entry.ply}.</span> <span class="move-player">${playerLabel}</span> <span class="move-color" style="background:${COLOR_HEX[entry.color]}">${colorLabel}</span>`;
+
+    const actions = document.createElement('div');
+    actions.className = 'move-log-actions';
+    actions.appendChild(createCopyButton(ply));
+    main.appendChild(actions);
+    row.appendChild(main);
+
+    if (entry.isEngine && entry.engineStats) {
+      const { depth, nodes, evaluations } = entry.engineStats;
+      const engineLine = document.createElement('div');
+      engineLine.className = 'move-log-engine';
+      engineLine.textContent = `depth ${depth} · ${nodes.toLocaleString()} nodes (3 lines)`;
+      row.appendChild(engineLine);
+
+      const evals = document.createElement('div');
+      evals.className = 'move-log-evals';
+      evals.innerHTML = renderEngineEvaluations(evaluations, entry.color);
+      row.appendChild(evals);
+    }
+
+    row.addEventListener('click', () => moveLogHandlers?.onGoToPly(ply));
+    return row;
+  }
+
+  function scrollActiveEntryIntoView() {
+    const activeRow = moveLog.querySelector('.move-log-entry.active');
+    if (!activeRow) return;
+
+    const rowTop = activeRow.offsetTop;
+    const rowBottom = rowTop + activeRow.offsetHeight;
+    const viewTop = moveLog.scrollTop;
+    const viewBottom = viewTop + moveLog.clientHeight;
+
+    if (rowTop < viewTop) {
+      moveLog.scrollTop = rowTop;
+    } else if (rowBottom > viewBottom) {
+      moveLog.scrollTop = rowBottom - moveLog.clientHeight;
+    }
+  }
+
+  function renderMoveLog({ entries, historyIndex, canUndo, canRedo, canResume, onUndo, onRedo, onResume, onGoToPly, onCopyState, scrollToActive = false }) {
+    moveLogHandlers = { onGoToPly, onCopyState };
+
+    undoBtn.disabled = !canUndo;
+    redoBtn.disabled = !canRedo;
+    resumeBtn.disabled = !canResume;
+
+    undoBtn.onclick = onUndo;
+    redoBtn.onclick = onRedo;
+    resumeBtn.onclick = onResume;
+
+    const previousScrollTop = moveLog.scrollTop;
+
+    moveLog.innerHTML = '';
+
+    for (let i = entries.length - 1; i >= 0; i--) {
+      moveLog.appendChild(renderMoveEntry(entries[i], i + 1, historyIndex));
+    }
+
+    moveLog.appendChild(renderStartEntry(historyIndex));
+
+    if (scrollToActive) {
+      scrollActiveEntryIntoView();
+    } else {
+      moveLog.scrollTop = previousScrollTop;
+    }
+  }
+
   function update(board, currentPlayer, isGameOver, isAIWorking, mode, moveEvaluations) {
     drawBoard(board);
     updateScoreboard(board, currentPlayer, isGameOver, isAIWorking, mode, moveEvaluations);
   }
 
-  return { setupColorPicker, update, setStatus };
+  return { setupColorPicker, update, setStatus, renderMoveLog };
 }

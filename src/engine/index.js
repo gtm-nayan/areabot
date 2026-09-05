@@ -17,3 +17,4 @@ export {
   decodeCompact,
 } from './game-record.js';
 export { GreedyEngine } from './greedy-engine.js';
+export { createSearchClient } from './search-client.js';

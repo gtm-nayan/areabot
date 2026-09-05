@@ -70,13 +70,29 @@
         </div>
       </div>
 
-      <div class="panel canvas-container">
-        <canvas id="boardCanvas" width="800" height="540"></canvas>
+      <div class="game-play-area">
+        <div class="game-board-column">
+          <div class="panel canvas-container">
+            <canvas id="boardCanvas" width="800" height="540"></canvas>
+          </div>
+
+          <div class="status-banner" id="statusBanner">Select a color to start</div>
+
+          <div class="panel color-picker-bar" id="colorPicker"></div>
+        </div>
+
+        <aside class="panel move-log-panel">
+          <div class="move-log-toolbar">
+            <div class="move-log-header">Move Log</div>
+            <div class="move-log-nav">
+              <button id="undoBtn" class="log-nav-btn" type="button" disabled title="Undo">&#8592; Undo</button>
+              <button id="redoBtn" class="log-nav-btn" type="button" disabled title="Redo">Redo &#8594;</button>
+              <button id="resumeBtn" class="log-nav-btn" type="button" disabled title="Resume engine">Resume</button>
+            </div>
+          </div>
+          <div class="move-log" id="moveLog"></div>
+        </aside>
       </div>
-
-      <div class="status-banner" id="statusBanner">Select a color to start</div>
-
-      <div class="panel color-picker-bar" id="colorPicker"></div>
     </div>
 
     <script type="module" src="/src/game/main.js"></script>

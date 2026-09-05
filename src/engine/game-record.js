@@ -162,6 +162,15 @@ export function createGameRecorder(meta = {}) {
       initStrategy = strategy;
     },
 
+    restoreState(grid, strategy, moveColors = []) {
+      initialGrid = grid;
+      initStrategy = strategy;
+      moves.length = 0;
+      for (const color of moveColors) {
+        moves.push(color);
+      }
+    },
+
     recordMove(color) {
       moves.push(color);
     },
