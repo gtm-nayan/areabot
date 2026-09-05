@@ -87,19 +87,19 @@ export function createUI(elements) {
           ctx.lineWidth = 1;
           ctx.beginPath();
 
-          if (r > 0 && board.owner[(r - 1) * WIDTH + c] === 0) {
+          if (r > 0 && board.owner[(r - 1) * WIDTH + c] !== ownerId) {
             ctx.moveTo(x, y + 0.5);
             ctx.lineTo(x + CELL_WIDTH, y + 0.5);
           }
-          if (r < HEIGHT - 1 && board.owner[(r + 1) * WIDTH + c] === 0) {
+          if (r < HEIGHT - 1 && board.owner[(r + 1) * WIDTH + c] !== ownerId) {
             ctx.moveTo(x, y + CELL_HEIGHT - 0.5);
             ctx.lineTo(x + CELL_WIDTH, y + CELL_HEIGHT - 0.5);
           }
-          if (c > 0 && board.owner[r * WIDTH + (c - 1)] === 0) {
+          if (c > 0 && board.owner[r * WIDTH + (c - 1)] !== ownerId) {
             ctx.moveTo(x + 0.5, y);
             ctx.lineTo(x + 0.5, y + CELL_HEIGHT);
           }
-          if (c < WIDTH - 1 && board.owner[r * WIDTH + (c + 1)] === 0) {
+          if (c < WIDTH - 1 && board.owner[r * WIDTH + (c + 1)] !== ownerId) {
             ctx.moveTo(x + CELL_WIDTH - 0.5, y);
             ctx.lineTo(x + CELL_WIDTH - 0.5, y + CELL_HEIGHT);
           }
@@ -217,6 +217,19 @@ export function createUI(elements) {
     return rounded >= 0 ? `+${rounded}` : `${rounded}`;
   }
 
+  function renderMoveStats(stats, chosenColor) {
+    const { depth, nodes, evaluations } = stats;
+    const engineLine = document.createElement('div');
+    engineLine.className = 'move-log-engine';
+    engineLine.textContent = `depth ${depth} · ${nodes.toLocaleString()} nodes (${evaluations.length} lines)`;
+
+    const evals = document.createElement('div');
+    evals.className = 'move-log-evals';
+    evals.innerHTML = renderEngineEvaluations(evaluations, chosenColor);
+
+    return [engineLine, evals];
+  }
+
   function renderEngineEvaluations(evaluations, chosenColor) {
     const sorted = [...evaluations].sort((a, b) => a.color - b.color);
     const parts = sorted.map((ev) => {
@@ -263,7 +276,7 @@ export function createUI(elements) {
 
   function renderMoveEntry(entry, ply, historyIndex) {
     const row = document.createElement('div');
-    row.className = `move-log-entry player-${entry.player}${entry.isEngine ? ' engine-move' : ''}`;
+    row.className = `move-log-entry player-${entry.player}${entry.isEngine ? ' engine-move' : ''}${entry.trainingStats ? ' training-move' : ''}`;
     if (ply === historyIndex) row.classList.add('active');
     if (ply > historyIndex) row.classList.add('future');
 
@@ -281,16 +294,13 @@ export function createUI(elements) {
     row.appendChild(main);
 
     if (entry.isEngine && entry.engineStats) {
-      const { depth, nodes, evaluations } = entry.engineStats;
-      const engineLine = document.createElement('div');
-      engineLine.className = 'move-log-engine';
-      engineLine.textContent = `depth ${depth} · ${nodes.toLocaleString()} nodes (3 lines)`;
-      row.appendChild(engineLine);
-
-      const evals = document.createElement('div');
-      evals.className = 'move-log-evals';
-      evals.innerHTML = renderEngineEvaluations(evaluations, entry.color);
-      row.appendChild(evals);
+      for (const node of renderMoveStats(entry.engineStats, entry.color)) {
+        row.appendChild(node);
+      }
+    } else if (entry.trainingStats) {
+      for (const node of renderMoveStats(entry.trainingStats, entry.color)) {
+        row.appendChild(node);
+      }
     }
 
     row.addEventListener('click', () => moveLogHandlers?.onGoToPly(ply));

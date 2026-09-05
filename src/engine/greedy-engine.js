@@ -1,11 +1,10 @@
 import { getGameResult } from './game-result.js';
 
-const MAX_DEPTH = 16;
+export const DEFAULT_MAX_DEPTH = 16;
+export const MAX_DEPTH = DEFAULT_MAX_DEPTH;
 const WIN_SCORE = 100000;
 const LOSE_SCORE = -100000;
-const MATE_BAND = MAX_DEPTH + 16;
-
-export { MAX_DEPTH };
+const MATE_BAND = 64;
 
 function isWinScore(score) {
   return score >= WIN_SCORE - MATE_BAND;
@@ -41,26 +40,72 @@ function matePliesFromScore(value) {
   return null;
 }
 
+// When a proven loss exists, cap optimistic horizon scores so they cannot
+// look better than the known loss. Do not clamp on the minimizer side: a
+// non-mate score may refute a sibling's faster mate (see flip.json).
 function clampHorizonValue(value, bound, forMaximizer) {
-  if (bound === null) return value;
-  if (forMaximizer && isLossScore(bound) && !isLossScore(value)) {
+  if (bound === null || !forMaximizer) return value;
+  if (isLossScore(bound) && !isLossScore(value)) {
     return Math.min(value, bound);
   }
-  if (!forMaximizer && isWinScore(bound) && !isWinScore(value)) {
-    return Math.max(value, bound);
-  }
   return value;
+}
+
+function moveOrderCompare(a, b) {
+  if (a.wins !== b.wins) return Number(b.wins) - Number(a.wins);
+  if (a.captures !== b.captures) return b.captures - a.captures;
+  return b.oppDenied - a.oppDenied;
 }
 
 export class GreedyEngine {
   constructor(board) {
     this.board = board;
+    this._moveOrder = Array.from({ length: 3 }, () => ({
+      color: 0,
+      captures: 0,
+      oppDenied: 0,
+      wins: false,
+    }));
   }
 
   getOppDenied(playerToMove, color) {
     const opp = 3 - playerToMove;
     const oppOffset = opp === 1 ? 0 : 5;
     return this.board.frontierColorCounts[oppOffset + color];
+  }
+
+  orderMoves(playerToMove, moves, moveCount) {
+    const order = this._moveOrder;
+
+    for (let i = 0; i < moveCount; i++) {
+      const color = moves[i];
+      const oppDenied = this.getOppDenied(playerToMove, color);
+      const mInfo = this.board.makeMove(playerToMove, color);
+      const captures = mInfo.newlyCapturedCount;
+      const result = getGameResult(this.board);
+      const wins = result?.status === 'win' && result.winner === playerToMove;
+      this.board.unmakeMove(playerToMove, mInfo.oldColor, mInfo.startUndoPtr, captures);
+
+      const entry = order[i];
+      entry.color = color;
+      entry.captures = captures;
+      entry.oppDenied = oppDenied;
+      entry.wins = wins;
+    }
+
+    for (let i = 1; i < moveCount; i++) {
+      const current = order[i];
+      let j = i - 1;
+      while (j >= 0 && moveOrderCompare(order[j], current) > 0) {
+        order[j + 1] = order[j];
+        j--;
+      }
+      order[j + 1] = current;
+    }
+
+    for (let i = 0; i < moveCount; i++) {
+      moves[i] = order[i].color;
+    }
   }
 
   evaluatePosition(rootPlayer) {
@@ -104,6 +149,8 @@ export class GreedyEngine {
     const moveCount = this.board.getValidMoves(moves);
     if (moveCount === 0) return this.evaluatePosition(rootPlayer);
 
+    this.orderMoves(playerToMove, moves, moveCount);
+
     if (playerToMove === rootPlayer) {
       let best = -Infinity;
       let lossBound = isLossScore(beta) ? beta : null;
@@ -139,7 +186,6 @@ export class GreedyEngine {
     }
 
     let worst = Infinity;
-    let winBound = isWinScore(alpha) ? alpha : null;
 
     for (let i = 0; i < moveCount; i++) {
       const color = moves[i];
@@ -160,12 +206,7 @@ export class GreedyEngine {
       this.board.unmakeMove(playerToMove, mInfo.oldColor, mInfo.startUndoPtr, captures);
 
       let value = bumpMateDistance(rawValue);
-      value = clampHorizonValue(value, winBound, false);
       worst = Math.min(worst, value);
-
-      if (isWinScore(value) && (winBound === null || value < winBound)) {
-        winBound = value;
-      }
 
       beta = Math.min(beta, worst);
       if (beta <= alpha) break;
@@ -179,7 +220,7 @@ export class GreedyEngine {
     return Array.from(moves.subarray(0, moveCount));
   }
 
-  evaluateRootMove(player, color) {
+  evaluateRootMove(player, color, depth = DEFAULT_MAX_DEPTH) {
     const oppDenied = this.getOppDenied(player, color);
     const mInfo = this.board.makeMove(player, color);
     const captures = mInfo.newlyCapturedCount;
@@ -188,7 +229,7 @@ export class GreedyEngine {
     const value = this.scoreAfterMove(
       player,
       player,
-      MAX_DEPTH,
+      depth,
       captures,
       oppDenied,
       LOSE_SCORE,
@@ -209,14 +250,14 @@ export class GreedyEngine {
     };
   }
 
-  getBestMove(player) {
+  getBestMove(player, depth = DEFAULT_MAX_DEPTH) {
     const colors = this.getValidMoveColors();
 
     if (colors.length === 0) {
-      return { bestMove: -1, captures: 0, oppDenied: 0, depth: MAX_DEPTH, nodes: 0, evaluations: [] };
+      return { bestMove: -1, captures: 0, oppDenied: 0, depth, nodes: 0, evaluations: [] };
     }
 
-    const evaluations = colors.map((color) => this.evaluateRootMove(player, color));
+    const evaluations = colors.map((color) => this.evaluateRootMove(player, color, depth));
 
     let best = evaluations[0];
     for (const evaluation of evaluations) {
@@ -227,7 +268,7 @@ export class GreedyEngine {
       bestMove: best.color,
       captures: best.captures,
       oppDenied: best.oppDenied,
-      depth: MAX_DEPTH,
+      depth,
       nodes: evaluations.reduce((sum, evaluation) => sum + evaluation.nodes, 0),
       evaluations: evaluations.map(({ color, score, matePlies, captures, oppDenied }) => ({
         color,

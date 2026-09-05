@@ -19,6 +19,7 @@ const elements = {
   initSelect: document.getElementById('initSelect'),
   restartBtn: document.getElementById('restartBtn'),
   trainingMode: document.getElementById('trainingMode'),
+  depthInput: document.getElementById('depthInput'),
   moveLog: document.getElementById('moveLog'),
   undoBtn: document.getElementById('undoBtn'),
   redoBtn: document.getElementById('redoBtn'),

@@ -72,6 +72,7 @@ h1 {
 }
 
 select,
+input[type='number'],
 button {
   font-family: inherit;
   font-size: 0.875rem;
@@ -84,7 +85,13 @@ button {
   transition: all 0.2s ease;
 }
 
+.control-group input[type='number'] {
+  width: 4.5rem;
+  text-align: center;
+}
+
 select:focus,
+input[type='number']:focus,
 button:focus {
   outline: 2px solid var(--accent-color);
 }
@@ -381,6 +388,10 @@ canvas {
 
 .move-log-entry.engine-move {
   background-color: rgba(15, 23, 42, 0.75);
+}
+
+.move-log-entry.training-move {
+  background-color: rgba(15, 23, 42, 0.7);
 }
 
 .move-log-main {

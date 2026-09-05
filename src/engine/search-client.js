@@ -1,10 +1,10 @@
-import { MAX_DEPTH } from './greedy-engine.js';
+import { DEFAULT_MAX_DEPTH } from './greedy-engine.js';
 
 const DEFAULT_WORKER_COUNT = Math.max(1, Math.min(4, navigator.hardwareConcurrency || 4));
 
-function mergeEvaluations(evaluations) {
+function mergeEvaluations(evaluations, depth) {
   if (evaluations.length === 0) {
-    return { bestMove: -1, captures: 0, oppDenied: 0, depth: MAX_DEPTH, nodes: 0, evaluations: [] };
+    return { bestMove: -1, captures: 0, oppDenied: 0, depth, nodes: 0, evaluations: [] };
   }
 
   let best = evaluations[0];
@@ -16,7 +16,7 @@ function mergeEvaluations(evaluations) {
     bestMove: best.color,
     captures: best.captures,
     oppDenied: best.oppDenied,
-    depth: MAX_DEPTH,
+    depth,
     nodes: evaluations.reduce((sum, evaluation) => sum + evaluation.nodes, 0),
     evaluations: evaluations.map(({ color, score, matePlies, captures, oppDenied }) => ({
       color,
@@ -79,22 +79,22 @@ export function createSearchClient(workerCount = DEFAULT_WORKER_COUNT) {
   }
 
   return {
-    async search(snapshot, player) {
-      const { colors } = await post(workers[0], { type: 'listMoves', snapshot, player });
+    async search(snapshot, player, depth = DEFAULT_MAX_DEPTH) {
+      const { colors } = await post(workers[0], { type: 'listMoves', snapshot, player, depth });
 
       if (colors.length === 0) {
-        return mergeEvaluations([]);
+        return mergeEvaluations([], depth);
       }
 
       const evaluations = await Promise.all(
         colors.map((color, index) =>
-          post(workers[index % workers.length], { type: 'evaluate', snapshot, player, color }).then(
+          post(workers[index % workers.length], { type: 'evaluate', snapshot, player, color, depth }).then(
             (response) => response.evaluation
           )
         )
       );
 
-      return mergeEvaluations(evaluations);
+      return mergeEvaluations(evaluations, depth);
     },
 
     cancelAll() {

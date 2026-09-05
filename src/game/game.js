@@ -2,6 +2,7 @@ import { createBoardState } from '../engine/board.js';
 import { getGameResult } from '../engine/game-result.js';
 import { createGameRecorder, encodeGrid } from '../engine/game-record.js';
 import { createSearchClient } from '../engine/search-client.js';
+import { DEFAULT_MAX_DEPTH } from '../engine/greedy-engine.js';
 import { COLOR_NAMES } from '../engine/config.js';
 import { COLOR_CHARS } from './constants.js';
 import { createUI } from './ui.js';
@@ -25,7 +26,8 @@ function cloneBoardSnapshot(snap) {
 
 export function createGame(elements) {
   const board = createBoardState();
-  const searchClient = createSearchClient();
+  const aiSearchClient = createSearchClient();
+  const trainingSearchClient = createSearchClient();
   const ui = createUI(elements);
 
   let currentPlayer = 1;
@@ -40,6 +42,8 @@ export function createGame(elements) {
   let gameInitStrategy = null;
   let pendingAITimeout = null;
   let enginePaused = false;
+  const trainingAnalyses = new Map();
+  const trainingRequestIds = new Map();
 
   function getMode() {
     return parseInt(elements.modeSelect.value, 10);
@@ -51,6 +55,12 @@ export function createGame(elements) {
 
   function isTrainingMode() {
     return elements.trainingMode.checked;
+  }
+
+  function getSearchDepth() {
+    const value = parseInt(elements.depthInput.value, 10);
+    if (!Number.isFinite(value)) return DEFAULT_MAX_DEPTH;
+    return Math.min(32, Math.max(1, value));
   }
 
   function isHumanTurn(mode) {
@@ -82,7 +92,49 @@ export function createGame(elements) {
       clearTimeout(pendingAITimeout);
       pendingAITimeout = null;
     }
-    searchClient.cancelAll();
+    aiSearchClient.cancelAll();
+  }
+
+  function resetTrainingAnalyses() {
+    trainingSearchClient.cancelAll();
+    trainingAnalyses.clear();
+    trainingRequestIds.clear();
+  }
+
+  function pruneTrainingAnalyses() {
+    for (const ply of trainingAnalyses.keys()) {
+      if (ply > historyIndex) {
+        trainingAnalyses.delete(ply);
+        trainingRequestIds.delete(ply);
+      }
+    }
+  }
+
+  function trainingStatsFromSearch(res) {
+    return {
+      depth: res.depth,
+      nodes: res.nodes,
+      evaluations: res.evaluations,
+    };
+  }
+
+  function attachTrainingToMove(positionPly, res) {
+    const moveEntry = moveLog[positionPly];
+    if (!moveEntry) return false;
+
+    moveEntry.trainingStats = trainingStatsFromSearch(res);
+    trainingAnalyses.delete(positionPly);
+    trainingRequestIds.delete(positionPly);
+    return true;
+  }
+
+  function getCurrentMoveEvaluations(mode) {
+    if (!isTrainingMode() || !isHumanTurn(mode)) return undefined;
+
+    const analysis = trainingAnalyses.get(historyIndex);
+    if (analysis?.status !== 'ready') return null;
+
+    return Object.fromEntries(analysis.evaluations.map((r) => [r.color, r.score]));
   }
 
   function rebuildRecorder() {
@@ -109,7 +161,7 @@ export function createGame(elements) {
 
   function refreshUI(scrollToActive = false) {
     const mode = getMode();
-    ui.update(board, currentPlayer, isGameOver, isAIWorking, mode);
+    ui.update(board, currentPlayer, isGameOver, isAIWorking, mode, getCurrentMoveEvaluations(mode));
     refreshMoveLog(scrollToActive);
   }
 
@@ -184,7 +236,16 @@ export function createGame(elements) {
   }
 
   function commitMove(logEntry, color) {
+    const positionPly = historyIndex;
     truncateHistoryBranch();
+    pruneTrainingAnalyses();
+
+    const analysis = trainingAnalyses.get(positionPly);
+    if (analysis?.status === 'ready') {
+      logEntry.trainingStats = trainingStatsFromSearch(analysis);
+      trainingAnalyses.delete(positionPly);
+      trainingRequestIds.delete(positionPly);
+    }
 
     enginePaused = false;
     recorder.recordMove(color);
@@ -288,7 +349,7 @@ export function createGame(elements) {
     const snapshot = cloneBoardSnapshot(board.getStateSnapshot());
 
     try {
-      const res = await searchClient.search(snapshot, player);
+      const res = await aiSearchClient.search(snapshot, player, getSearchDepth());
 
       if (enginePaused || !isAtHistoryTip()) {
         isAIWorking = false;
@@ -313,47 +374,60 @@ export function createGame(elements) {
     }
   }
 
-  function runGreedyTrainingEval(player) {
-    if (enginePaused || !isAtHistoryTip()) {
-      isAIWorking = false;
+  function finishTrainingEval(ply, requestId, res) {
+    if (trainingRequestIds.get(ply) !== requestId) return;
+
+    const existing = trainingAnalyses.get(ply);
+    if (!existing) return;
+
+    trainingAnalyses.set(ply, {
+      player: existing.player,
+      status: 'ready',
+      depth: res.depth,
+      nodes: res.nodes,
+      evaluations: res.evaluations,
+    });
+
+    if (attachTrainingToMove(ply, res)) {
+      refreshMoveLog();
+    }
+
+    const mode = getMode();
+    if (ply === historyIndex && isTrainingMode() && isHumanTurn(mode) && !enginePaused) {
+      const moveEvaluations = Object.fromEntries(res.evaluations.map((r) => [r.color, r.score]));
+      ui.update(board, currentPlayer, isGameOver, isAIWorking, mode, moveEvaluations);
+    }
+  }
+
+  function runBackgroundTrainingEval(player) {
+    if (enginePaused || !isAtHistoryTip() || !isTrainingMode() || !isHumanTurn(getMode())) {
       return;
     }
 
-    const moves = new Int8Array(3);
-    const moveCount = board.getValidMoves(moves);
-    const opp = 3 - player;
-    const oppOffset = opp === 1 ? 0 : 5;
-    const { frontierColorCounts } = board;
-    const results = [];
-
-    for (let i = 0; i < moveCount; i++) {
-      const color = moves[i];
-      const oppDenied = frontierColorCounts[oppOffset + color];
-      const mInfo = board.makeMove(player, color);
-      const captures = mInfo.newlyCapturedCount;
-      const score = captures * 10 + oppDenied * 6;
-      board.unmakeMove(player, mInfo.oldColor, mInfo.startUndoPtr, captures);
-      results.push({ rootMove: color, score });
+    const ply = historyIndex;
+    const existing = trainingAnalyses.get(ply);
+    if (existing?.status === 'computing' || existing?.status === 'ready') {
+      return;
     }
 
-    finishTrainingEval(results);
-  }
+    const requestId = (trainingRequestIds.get(ply) ?? 0) + 1;
+    trainingRequestIds.set(ply, requestId);
 
-  function finishTrainingEval(results) {
-    isAIWorking = false;
-    const moveEvaluations = {};
-    for (const r of results) {
-      moveEvaluations[r.rootMove] = r.score;
-    }
-    ui.update(board, currentPlayer, isGameOver, isAIWorking, getMode(), moveEvaluations);
-    ui.setStatus(`Player ${currentPlayer}'s Turn`);
-  }
+    const snapshot = cloneBoardSnapshot(board.getStateSnapshot());
+    trainingAnalyses.set(ply, { player, status: 'computing', evaluations: null });
 
-  function runTrainingEval(player) {
-    isAIWorking = true;
-    ui.update(board, currentPlayer, isGameOver, isAIWorking, getMode());
-    ui.setStatus(`Evaluating moves for Player ${player}...`);
-    pendingAITimeout = setTimeout(() => runGreedyTrainingEval(player), 0);
+    trainingSearchClient
+      .search(snapshot, player, getSearchDepth())
+      .then((res) => {
+        finishTrainingEval(ply, requestId, res);
+      })
+      .catch((error) => {
+        if (error.message === 'cancelled') return;
+        if (trainingRequestIds.get(ply) !== requestId) return;
+
+        console.error(error);
+        trainingAnalyses.delete(ply);
+      });
   }
 
   function handleHumanMove(colorInt) {
@@ -391,8 +465,7 @@ export function createGame(elements) {
     if (!isAtHistoryTip() || enginePaused) return;
 
     const mode = getMode();
-    const showTraining = isTrainingMode() && isHumanTurn(mode);
-    ui.update(board, currentPlayer, isGameOver, isAIWorking, mode, showTraining ? null : undefined);
+    ui.update(board, currentPlayer, isGameOver, isAIWorking, mode, getCurrentMoveEvaluations(mode));
     if (isGameOver) return;
 
     if (checkGameOver()) {
@@ -407,7 +480,8 @@ export function createGame(elements) {
       ui.setStatus(`Player ${currentPlayer} (Greedy AI) choosing move...`);
       pendingAITimeout = setTimeout(() => runGreedyMove(currentPlayer), 0);
     } else if (isTrainingMode()) {
-      runTrainingEval(currentPlayer);
+      ui.setStatus(`Player ${currentPlayer}'s Turn`);
+      runBackgroundTrainingEval(currentPlayer);
     } else {
       ui.setStatus(`Player ${currentPlayer}'s Turn`);
     }
@@ -415,6 +489,7 @@ export function createGame(elements) {
 
   function startNewGame() {
     cancelPendingAI();
+    resetTrainingAnalyses();
 
     const initStrategy = getInitStrategy();
     board.initBoard(initStrategy);
