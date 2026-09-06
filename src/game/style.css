@@ -394,6 +394,65 @@ canvas {
   background-color: rgba(15, 23, 42, 0.7);
 }
 
+.move-log-entry.analysis-move {
+  background-color: rgba(15, 23, 42, 0.72);
+}
+
+.color-btn.analysis-readonly {
+  cursor: help;
+  opacity: 0.85;
+}
+
+.color-btn.analysis-readonly:hover {
+  transform: none;
+  border-color: var(--accent-color);
+}
+
+.analysis-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.analysis-panel label {
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.analysis-hint {
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+
+.analysis-panel textarea {
+  width: 100%;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.75rem;
+  padding: 10px 12px;
+  border-radius: 6px;
+  border: 1px solid var(--border-color);
+  background-color: #0f172a;
+  color: var(--text-main);
+  resize: vertical;
+  min-height: 80px;
+}
+
+.analysis-panel textarea:focus {
+  outline: 2px solid var(--accent-color);
+}
+
+.analysis-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.analysis-status {
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+
 .move-log-main {
   display: flex;
   align-items: center;

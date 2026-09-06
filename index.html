@@ -19,10 +19,11 @@
             <option value="1">Human (P1) vs AI (P2)</option>
             <option value="2">Human vs Human</option>
             <option value="3">AI vs AI</option>
+            <option value="4">Analysis</option>
           </select>
         </div>
 
-        <div class="control-group">
+        <div class="control-group" id="initGroup">
           <label for="initSelect">Board Init:</label>
           <select id="initSelect">
             <option value="random" selected>Random</option>
@@ -35,7 +36,7 @@
           <input type="number" id="depthInput" min="1" max="32" value="16" />
         </div>
 
-        <div class="control-group">
+        <div class="control-group" id="trainingGroup">
           <label for="trainingMode">
             <input type="checkbox" id="trainingMode" />
             Training Mode
@@ -43,6 +44,16 @@
         </div>
 
         <button id="restartBtn" class="btn-primary">New Game</button>
+      </div>
+
+      <div id="analysisPanel" class="panel analysis-panel" hidden>
+        <label for="analysisInput">Game Record</label>
+        <p class="analysis-hint">Paste a JSON game record or compact format string, then click Load &amp; Analyze.</p>
+        <textarea id="analysisInput" rows="5" placeholder='{"v":1,"grid":"...","moves":"..."}'></textarea>
+        <div class="analysis-actions">
+          <button id="loadRecordBtn" class="btn-primary" type="button">Load &amp; Analyze</button>
+          <span id="analysisStatus" class="analysis-status"></span>
+        </div>
       </div>
 
       <div class="panel scoreboard">

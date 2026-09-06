@@ -24,6 +24,12 @@ const elements = {
   undoBtn: document.getElementById('undoBtn'),
   redoBtn: document.getElementById('redoBtn'),
   resumeBtn: document.getElementById('resumeBtn'),
+  analysisPanel: document.getElementById('analysisPanel'),
+  analysisInput: document.getElementById('analysisInput'),
+  loadRecordBtn: document.getElementById('loadRecordBtn'),
+  analysisStatus: document.getElementById('analysisStatus'),
+  initGroup: document.getElementById('initGroup'),
+  trainingGroup: document.getElementById('trainingGroup'),
 };
 
 const game = createGame(elements);
@@ -35,8 +41,16 @@ if (import.meta.env.DEV) {
 }
 
 elements.restartBtn.addEventListener('click', () => game.startNewGame());
-elements.modeSelect.addEventListener('change', () => game.startNewGame());
+elements.modeSelect.addEventListener('change', () => {
+  if (parseInt(elements.modeSelect.value, 10) === 4) {
+    game.enterAnalysisMode();
+  } else {
+    game.exitAnalysisMode();
+    game.startNewGame();
+  }
+});
 elements.initSelect.addEventListener('change', () => game.startNewGame());
 elements.trainingMode.addEventListener('change', () => game.startNewGame());
+elements.loadRecordBtn.addEventListener('click', () => game.loadGameRecord(elements.analysisInput.value));
 
 game.startNewGame();

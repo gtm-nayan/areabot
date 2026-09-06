@@ -1,7 +1,7 @@
 import { createBoardState } from '../engine/board.js';
 import { getGameResult } from '../engine/game-result.js';
-import { createGameRecorder, encodeGrid } from '../engine/game-record.js';
-import { createSearchClient } from '../engine/search-client.js';
+import { createGameRecorder, encodeGrid, decodeMoves, decodeRecord, decodeCompact, validateRecord } from '../engine/game-record.js';
+import { createSearchClient, getAnalysisWorkerCount } from '../engine/search-client.js';
 import { DEFAULT_MAX_DEPTH } from '../engine/greedy-engine.js';
 import { COLOR_NAMES } from '../engine/config.js';
 import { COLOR_CHARS } from './constants.js';
@@ -28,6 +28,7 @@ export function createGame(elements) {
   const board = createBoardState();
   const aiSearchClient = createSearchClient();
   const trainingSearchClient = createSearchClient();
+  const analysisSearchClient = createSearchClient(getAnalysisWorkerCount());
   const ui = createUI(elements);
 
   let currentPlayer = 1;
@@ -42,8 +43,11 @@ export function createGame(elements) {
   let gameInitStrategy = null;
   let pendingAITimeout = null;
   let enginePaused = false;
+  let isAnalyzing = false;
+  let analysisGeneration = 0;
   const trainingAnalyses = new Map();
   const trainingRequestIds = new Map();
+  const positionAnalyses = new Map();
 
   function getMode() {
     return parseInt(elements.modeSelect.value, 10);
@@ -63,7 +67,70 @@ export function createGame(elements) {
     return Math.min(32, Math.max(1, value));
   }
 
+  function isAnalysisMode() {
+    return getMode() === 4;
+  }
+
+  function setAnalysisStatus(text) {
+    if (elements.analysisStatus) {
+      elements.analysisStatus.textContent = text;
+    }
+  }
+
+  function parseGameRecordInput(input) {
+    const trimmed = input.trim();
+    if (!trimmed) {
+      throw new Error('Paste a game record first');
+    }
+
+    if (trimmed.startsWith('{')) {
+      return decodeRecord(trimmed);
+    }
+
+    if (trimmed.startsWith('v')) {
+      return decodeCompact(trimmed);
+    }
+
+    const parsed = JSON.parse(trimmed);
+    if (!validateRecord(parsed)) {
+      throw new Error('Invalid game record');
+    }
+    return parsed;
+  }
+
+  function enterAnalysisMode() {
+    cancelPendingAI();
+    cancelAnalysis();
+    resetTrainingAnalyses();
+    positionAnalyses.clear();
+
+    elements.analysisPanel.hidden = false;
+    elements.initGroup.hidden = true;
+    elements.trainingGroup.hidden = true;
+    elements.restartBtn.hidden = true;
+
+    enginePaused = true;
+    isAIWorking = false;
+    isAnalyzing = false;
+    setAnalysisStatus('');
+
+    ui.setStatus('Paste a game record and click Load & Analyze');
+    refreshUI();
+  }
+
+  function exitAnalysisMode() {
+    cancelAnalysis();
+    elements.analysisPanel.hidden = true;
+    elements.initGroup.hidden = false;
+    elements.trainingGroup.hidden = false;
+    elements.restartBtn.hidden = false;
+    setAnalysisStatus('');
+    positionAnalyses.clear();
+    isAnalyzing = false;
+  }
+
   function isHumanTurn(mode) {
+    if (isAnalysisMode()) return false;
     return (mode === 1 && currentPlayer === 1) || mode === 2;
   }
 
@@ -101,6 +168,11 @@ export function createGame(elements) {
     trainingRequestIds.clear();
   }
 
+  function cancelAnalysis() {
+    analysisGeneration++;
+    analysisSearchClient.cancelAll();
+  }
+
   function pruneTrainingAnalyses() {
     for (const ply of trainingAnalyses.keys()) {
       if (ply > historyIndex) {
@@ -129,6 +201,12 @@ export function createGame(elements) {
   }
 
   function getCurrentMoveEvaluations(mode) {
+    if (isAnalysisMode()) {
+      const analysis = positionAnalyses.get(historyIndex);
+      if (!analysis) return null;
+      return Object.fromEntries(analysis.evaluations.map((r) => [r.color, r.score]));
+    }
+
     if (!isTrainingMode() || !isHumanTurn(mode)) return undefined;
 
     const analysis = trainingAnalyses.get(historyIndex);
@@ -149,7 +227,7 @@ export function createGame(elements) {
       historyIndex,
       canUndo: historyIndex > 0,
       canRedo: historyIndex < moveLog.length,
-      canResume: enginePaused && isAtHistoryTip() && !isGameOver,
+      canResume: !isAnalysisMode() && enginePaused && isAtHistoryTip() && !isGameOver,
       onUndo: undo,
       onRedo: redo,
       onResume: resumeEngine,
@@ -161,7 +239,7 @@ export function createGame(elements) {
 
   function refreshUI(scrollToActive = false) {
     const mode = getMode();
-    ui.update(board, currentPlayer, isGameOver, isAIWorking, mode, getCurrentMoveEvaluations(mode));
+    ui.update(board, currentPlayer, isGameOver, isAIWorking, mode, getCurrentMoveEvaluations(mode), isAnalysisMode());
     refreshMoveLog(scrollToActive);
   }
 
@@ -190,7 +268,9 @@ export function createGame(elements) {
         ui.setStatus(`GAME OVER! Draw! (${score} — board full at 540–540)`);
       }
     } else if (!isAtHistoryTip()) {
-      ui.setStatus(`Viewing move ${historyIndex} / ${moveLog.length} — engine paused`);
+      ui.setStatus(`Viewing move ${historyIndex} / ${moveLog.length}`);
+    } else if (isAnalysisMode()) {
+      ui.setStatus(`Analysis — ${moveLog.length} moves loaded`);
     } else {
       ui.setStatus('Engine paused');
     }
@@ -395,7 +475,7 @@ export function createGame(elements) {
     const mode = getMode();
     if (ply === historyIndex && isTrainingMode() && isHumanTurn(mode) && !enginePaused) {
       const moveEvaluations = Object.fromEntries(res.evaluations.map((r) => [r.color, r.score]));
-      ui.update(board, currentPlayer, isGameOver, isAIWorking, mode, moveEvaluations);
+      ui.update(board, currentPlayer, isGameOver, isAIWorking, mode, moveEvaluations, isAnalysisMode());
     }
   }
 
@@ -431,7 +511,7 @@ export function createGame(elements) {
   }
 
   function handleHumanMove(colorInt) {
-    if (isGameOver || isAIWorking) return;
+    if (isAnalysisMode() || isGameOver || isAIWorking) return;
 
     const moves = new Int8Array(3);
     const moveCount = board.getValidMoves(moves);
@@ -465,11 +545,11 @@ export function createGame(elements) {
     if (!isAtHistoryTip() || enginePaused) return;
 
     const mode = getMode();
-    ui.update(board, currentPlayer, isGameOver, isAIWorking, mode, getCurrentMoveEvaluations(mode));
+    ui.update(board, currentPlayer, isGameOver, isAIWorking, mode, getCurrentMoveEvaluations(mode), isAnalysisMode());
     if (isGameOver) return;
 
     if (checkGameOver()) {
-      ui.update(board, currentPlayer, isGameOver, isAIWorking, mode);
+      ui.update(board, currentPlayer, isGameOver, isAIWorking, mode, undefined, isAnalysisMode());
       return;
     }
 
@@ -487,7 +567,145 @@ export function createGame(elements) {
     }
   }
 
+  function replayImportedRecord(record) {
+    cancelPendingAI();
+    cancelAnalysis();
+    resetTrainingAnalyses();
+    positionAnalyses.clear();
+
+    const initStrategy = record.init ?? 'random';
+    board.initBoard(initStrategy, record.grid);
+    gameInitialGrid = record.grid;
+    gameInitStrategy = initStrategy;
+
+    recorder = createGameRecorder({ mode: record.mode ?? 4, engine: record.engine ?? 'greedy' });
+    recorder.restoreState(gameInitialGrid, gameInitStrategy, []);
+
+    moveLog = [];
+    historySnapshots = [captureHistoryState()];
+    historyIndex = 0;
+    currentPlayer = 1;
+    isGameOver = false;
+    isAIWorking = false;
+    enginePaused = true;
+    finalizedRecord = record.result ? record : null;
+
+    const moveColors = decodeMoves(record.moves);
+    let player = 1;
+    for (const color of moveColors) {
+      moveLog.push({
+        ply: moveLog.length + 1,
+        player,
+        color,
+        isEngine: false,
+      });
+      board.makeMoveSimple(player, color);
+      player = 3 - player;
+      historySnapshots.push(captureHistoryState());
+    }
+
+    currentPlayer = player;
+    historyIndex = moveLog.length;
+
+    const result = getGameResult(board);
+    isGameOver = result !== null;
+    if (result) {
+      const lastSnapshot = historySnapshots[historySnapshots.length - 1];
+      if (lastSnapshot) lastSnapshot.result = result;
+    }
+
+    rebuildRecorder();
+  }
+
+  function applyPositionAnalysis(ply, res) {
+    positionAnalyses.set(ply, res);
+    if (ply < moveLog.length) {
+      moveLog[ply].analysisStats = trainingStatsFromSearch(res);
+    }
+  }
+
+  function onPositionAnalyzed(ply, completed, total) {
+    const status = `Analyzed ${completed} / ${total} positions...`;
+    setAnalysisStatus(status);
+    ui.setStatus(status);
+    refreshMoveLog();
+
+    if (ply === historyIndex) {
+      const mode = getMode();
+      ui.update(board, currentPlayer, isGameOver, isAIWorking, mode, getCurrentMoveEvaluations(mode), isAnalysisMode());
+    }
+  }
+
+  async function analyzeAllPositions() {
+    const generation = analysisGeneration;
+    const depth = getSearchDepth();
+    const positionsToAnalyze = moveLog.length + (isGameOver ? 0 : 1);
+
+    const pliesToAnalyze = [];
+    for (let ply = 0; ply < positionsToAnalyze; ply++) {
+      const state = historySnapshots[ply];
+      if (!state || state.result) continue;
+      pliesToAnalyze.push(ply);
+    }
+
+    const total = pliesToAnalyze.length;
+    let completed = 0;
+
+    setAnalysisStatus(`Analyzing 0 / ${total} positions (${getAnalysisWorkerCount()} workers)...`);
+    ui.setStatus(`Analyzing 0 / ${total} positions (${getAnalysisWorkerCount()} workers)...`);
+
+    const tasks = pliesToAnalyze.map((ply) => {
+      const state = historySnapshots[ply];
+      const snapshot = cloneBoardSnapshot(state.boardSnapshot);
+
+      return analysisSearchClient
+        .search(snapshot, state.currentPlayer, depth, ply)
+        .then((res) => {
+          if (generation !== analysisGeneration) return;
+
+          applyPositionAnalysis(ply, res);
+          completed++;
+          onPositionAnalyzed(ply, completed, total);
+        })
+        .catch((error) => {
+          if (error.message === 'cancelled' || generation !== analysisGeneration) return;
+          console.error(`Analysis failed at ply ${ply}:`, error);
+        });
+    });
+
+    await Promise.all(tasks);
+
+    if (generation !== analysisGeneration) return;
+
+    setAnalysisStatus('');
+    ui.setStatus(`Analysis complete — ${moveLog.length} moves, depth ${depth}`);
+    refreshUI(true);
+  }
+
+  async function loadGameRecord(input) {
+    if (!isAnalysisMode() || isAnalyzing) return;
+
+    try {
+      const record = parseGameRecordInput(input);
+      isAnalyzing = true;
+      elements.loadRecordBtn.disabled = true;
+
+      replayImportedRecord(record);
+      refreshUI(true);
+      await analyzeAllPositions();
+    } catch (error) {
+      console.error(error);
+      setAnalysisStatus('');
+      ui.setStatus(`Failed to load record: ${error.message}`);
+    } finally {
+      isAnalyzing = false;
+      elements.loadRecordBtn.disabled = false;
+    }
+  }
+
   function startNewGame() {
+    if (isAnalysisMode()) return;
+
     cancelPendingAI();
     resetTrainingAnalyses();
 
@@ -517,5 +735,5 @@ export function createGame(elements) {
     return finalizedRecord ?? recorder.toRecord(getGameResult(board));
   }
 
-  return { startNewGame, getGameRecord };
+  return { startNewGame, getGameRecord, enterAnalysisMode, exitAnalysisMode, loadGameRecord };
 }

@@ -124,7 +124,8 @@ export function createUI(elements) {
 
       btn.addEventListener('mouseenter', () => {
         if (btn.disabled) return;
-        hoverTimer = setTimeout(() => showEvalTooltip(btn), 2000);
+        const delay = analysisMode ? 0 : 2000;
+        hoverTimer = setTimeout(() => showEvalTooltip(btn), delay);
       });
 
       btn.addEventListener('mouseleave', () => {
@@ -133,12 +134,16 @@ export function createUI(elements) {
         hideEvalTooltip(btn);
       });
 
-      btn.addEventListener('click', () => onColorClick(c));
+      btn.addEventListener('click', () => {
+        if (analysisMode) return;
+        onColorClick(c);
+      });
       colorPicker.appendChild(btn);
     }
   }
 
   let currentMoveEvaluations = null;
+  let analysisMode = false;
 
   function hideAllEvalTooltips() {
     for (const btn of colorPicker.children) {
@@ -168,7 +173,8 @@ export function createUI(elements) {
     return rounded >= 0 ? `+${rounded}` : `${rounded}`;
   }
 
-  function updateScoreboard(board, currentPlayer, isGameOver, isAIWorking, mode, moveEvaluations) {
+  function updateScoreboard(board, currentPlayer, isGameOver, isAIWorking, mode, moveEvaluations, isAnalysis = false) {
+    analysisMode = isAnalysis;
     const p1PctVal = ((board.p1Count / TOTAL_CELLS) * 100).toFixed(1);
     const p2PctVal = ((board.p2Count / TOTAL_CELLS) * 100).toFixed(1);
 
@@ -191,7 +197,7 @@ export function createUI(elements) {
     p2Card.classList.toggle('active', currentPlayer === 2 && !isGameOver);
 
     const buttons = colorPicker.children;
-    const isHumanTurn = !isGameOver && !isAIWorking && ((mode === 1 && currentPlayer === 1) || mode === 2);
+    const isHumanTurn = !isAnalysis && !isGameOver && !isAIWorking && ((mode === 1 && currentPlayer === 1) || mode === 2);
 
     currentMoveEvaluations = moveEvaluations || null;
     hideAllEvalTooltips();
@@ -199,7 +205,20 @@ export function createUI(elements) {
     for (const btn of buttons) {
       const c = parseInt(btn.dataset.color, 10);
       const isValid = c !== board.p1Color && c !== board.p2Color;
-      btn.disabled = !isHumanTurn || !isValid;
+      const hasEval = currentMoveEvaluations?.[c] !== undefined;
+
+      if (isAnalysis) {
+        btn.disabled = false;
+        const showEval = isValid && hasEval;
+        btn.classList.toggle('analysis-readonly', showEval);
+        btn.style.opacity = showEval ? '' : '0.25';
+        btn.style.pointerEvents = showEval ? 'auto' : 'none';
+      } else {
+        btn.classList.remove('analysis-readonly');
+        btn.style.opacity = '';
+        btn.style.pointerEvents = '';
+        btn.disabled = !isHumanTurn || !isValid;
+      }
     }
   }
 
@@ -277,7 +296,7 @@ export function createUI(elements) {
 
   function renderMoveEntry(entry, ply, historyIndex) {
     const row = document.createElement('div');
-    row.className = `move-log-entry player-${entry.player}${entry.isEngine ? ' engine-move' : ''}${entry.trainingStats ? ' training-move' : ''}`;
+    row.className = `move-log-entry player-${entry.player}${entry.isEngine ? ' engine-move' : ''}${entry.analysisStats ? ' analysis-move' : ''}${entry.trainingStats ? ' training-move' : ''}`;
     if (ply === historyIndex) row.classList.add('active');
     if (ply > historyIndex) row.classList.add('future');
 
@@ -296,6 +315,10 @@ export function createUI(elements) {
 
     if (entry.isEngine && entry.engineStats) {
       for (const node of renderMoveStats(entry.engineStats, entry.color)) {
+        row.appendChild(node);
+      }
+    } else if (entry.analysisStats) {
+      for (const node of renderMoveStats(entry.analysisStats, entry.color)) {
         row.appendChild(node);
       }
     } else if (entry.trainingStats) {
@@ -352,9 +375,9 @@ export function createUI(elements) {
     }
   }
 
-  function update(board, currentPlayer, isGameOver, isAIWorking, mode, moveEvaluations) {
+  function update(board, currentPlayer, isGameOver, isAIWorking, mode, moveEvaluations, isAnalysis = false) {
     drawBoard(board);
-    updateScoreboard(board, currentPlayer, isGameOver, isAIWorking, mode, moveEvaluations);
+    updateScoreboard(board, currentPlayer, isGameOver, isAIWorking, mode, moveEvaluations, isAnalysis);
   }
 
   return { setupColorPicker, update, setStatus, renderMoveLog };

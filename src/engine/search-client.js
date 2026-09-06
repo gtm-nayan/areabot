@@ -1,6 +1,11 @@
 import { DEFAULT_MAX_DEPTH } from './greedy-engine.js';
 
 const DEFAULT_WORKER_COUNT = Math.max(1, Math.min(4, navigator.hardwareConcurrency || 4));
+const ANALYSIS_WORKER_COUNT = Math.max(4, navigator.hardwareConcurrency || 8);
+
+export function getAnalysisWorkerCount() {
+  return ANALYSIS_WORKER_COUNT;
+}
 
 function mergeEvaluations(evaluations, depth) {
   if (evaluations.length === 0) {
