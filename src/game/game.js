@@ -327,6 +327,8 @@ export function createGame(elements) {
       trainingRequestIds.delete(positionPly);
     }
 
+    logEntry.ply = moveLog.length + 1;
+
     enginePaused = false;
     recorder.recordMove(color);
     board.makeMoveSimple(logEntry.player, color);
@@ -526,7 +528,6 @@ export function createGame(elements) {
 
     commitMove(
       {
-        ply: moveLog.length + 1,
         player: currentPlayer,
         color: colorInt,
         isEngine: false,
@@ -591,20 +592,18 @@ export function createGame(elements) {
     finalizedRecord = record.result ? record : null;
 
     const moveColors = decodeMoves(record.moves);
-    let player = 1;
     for (const color of moveColors) {
       moveLog.push({
         ply: moveLog.length + 1,
-        player,
+        player: currentPlayer,
         color,
         isEngine: false,
       });
-      board.makeMoveSimple(player, color);
-      player = 3 - player;
+      board.makeMoveSimple(currentPlayer, color);
+      currentPlayer = 3 - currentPlayer;
       historySnapshots.push(captureHistoryState());
     }
 
-    currentPlayer = player;
     historyIndex = moveLog.length;
 
     const result = getGameResult(board);
@@ -689,6 +688,7 @@ export function createGame(elements) {
       const record = parseGameRecordInput(input);
       isAnalyzing = true;
       elements.loadRecordBtn.disabled = true;
+      elements.loadPlayBtn.disabled = true;
 
       replayImportedRecord(record);
       refreshUI(true);
@@ -700,6 +700,38 @@ export function createGame(elements) {
     } finally {
       isAnalyzing = false;
       elements.loadRecordBtn.disabled = false;
+      elements.loadPlayBtn.disabled = false;
+    }
+  }
+
+  function loadGameRecordForPlay(input) {
+    if (isAnalyzing) return;
+
+    try {
+      const record = parseGameRecordInput(input);
+      const playMode = record.mode >= 1 && record.mode <= 3 ? record.mode : 1;
+
+      if (isAnalysisMode()) {
+        elements.modeSelect.value = String(playMode);
+        exitAnalysisMode();
+      }
+
+      replayImportedRecord(record);
+      recorder = createGameRecorder({ mode: getMode(), engine: 'greedy' });
+      rebuildRecorder();
+
+      enginePaused = false;
+      finalizedRecord = null;
+
+      ui.setupColorPicker(handleHumanMove);
+      refreshUI(true);
+
+      if (!checkGameOver()) {
+        processTurn();
+      }
+    } catch (error) {
+      console.error(error);
+      ui.setStatus(`Failed to load record: ${error.message}`);
     }
   }
 
@@ -735,5 +767,5 @@ export function createGame(elements) {
     return finalizedRecord ?? recorder.toRecord(getGameResult(board));
   }
 
-  return { startNewGame, getGameRecord, enterAnalysisMode, exitAnalysisMode, loadGameRecord };
+  return { startNewGame, getGameRecord, enterAnalysisMode, exitAnalysisMode, loadGameRecord, loadGameRecordForPlay };
 }

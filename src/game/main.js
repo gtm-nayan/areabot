@@ -27,6 +27,7 @@ const elements = {
   analysisPanel: document.getElementById('analysisPanel'),
   analysisInput: document.getElementById('analysisInput'),
   loadRecordBtn: document.getElementById('loadRecordBtn'),
+  loadPlayBtn: document.getElementById('loadPlayBtn'),
   analysisStatus: document.getElementById('analysisStatus'),
   initGroup: document.getElementById('initGroup'),
   trainingGroup: document.getElementById('trainingGroup'),
@@ -52,5 +53,6 @@ elements.modeSelect.addEventListener('change', () => {
 elements.initSelect.addEventListener('change', () => game.startNewGame());
 elements.trainingMode.addEventListener('change', () => game.startNewGame());
 elements.loadRecordBtn.addEventListener('click', () => game.loadGameRecord(elements.analysisInput.value));
+elements.loadPlayBtn.addEventListener('click', () => game.loadGameRecordForPlay(elements.analysisInput.value));
 
 game.startNewGame();

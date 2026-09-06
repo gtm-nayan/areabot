@@ -46,16 +46,6 @@
         <button id="restartBtn" class="btn-primary">New Game</button>
       </div>
 
-      <div id="analysisPanel" class="panel analysis-panel" hidden>
-        <label for="analysisInput">Game Record</label>
-        <p class="analysis-hint">Paste a JSON game record or compact format string, then click Load &amp; Analyze.</p>
-        <textarea id="analysisInput" rows="5" placeholder='{"v":1,"grid":"...","moves":"..."}'></textarea>
-        <div class="analysis-actions">
-          <button id="loadRecordBtn" class="btn-primary" type="button">Load &amp; Analyze</button>
-          <span id="analysisStatus" class="analysis-status"></span>
-        </div>
-      </div>
-
       <div class="panel scoreboard">
         <div class="player-card" id="p1Card">
           <div class="player-header">
@@ -108,6 +98,17 @@
           </div>
           <div class="move-log" id="moveLog"></div>
         </aside>
+      </div>
+
+      <div id="analysisPanel" class="panel analysis-panel" hidden>
+        <label for="analysisInput">Game Record</label>
+        <p class="analysis-hint">Paste a JSON game record or compact format string, then load it for analysis or play.</p>
+        <textarea id="analysisInput" rows="5" placeholder='{"v":1,"grid":"...","moves":"..."}'></textarea>
+        <div class="analysis-actions">
+          <button id="loadRecordBtn" class="btn-primary" type="button">Load &amp; Analyze</button>
+          <button id="loadPlayBtn" class="btn-secondary" type="button">Load for Play</button>
+          <span id="analysisStatus" class="analysis-status"></span>
+        </div>
       </div>
     </div>
 
