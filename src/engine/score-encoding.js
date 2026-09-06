@@ -30,7 +30,7 @@ function mateTiebreak(captures, oppDenied) {
 
 export function packWin(totalMatePly, captures, oppDenied) {
   const tiebreak = mateTiebreak(captures, oppDenied);
-  return WIN_MATE_BASE - (totalMatePly << MATE_PLY_SHIFT) - tiebreak;
+  return WIN_MATE_BASE - (totalMatePly << MATE_PLY_SHIFT) - (MATE_TIEBREAK_MASK - tiebreak);
 }
 
 export function packLoss(totalMatePly, captures, oppDenied) {

@@ -6,4 +6,7 @@ export default defineConfig({
   build: {
     outDir: 'dist',
   },
+  test: {
+    include: ['src/**/*.test.js'],
+  },
 });
