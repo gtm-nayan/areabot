@@ -79,8 +79,8 @@ export function createSearchClient(workerCount = DEFAULT_WORKER_COUNT) {
   }
 
   return {
-    async search(snapshot, player, depth = DEFAULT_MAX_DEPTH) {
-      const { colors } = await post(workers[0], { type: 'listMoves', snapshot, player, depth });
+    async search(snapshot, player, depth = DEFAULT_MAX_DEPTH, gamePly = 0) {
+      const { colors } = await post(workers[0], { type: 'listMoves', snapshot, player, depth, gamePly });
 
       if (colors.length === 0) {
         return mergeEvaluations([], depth);
@@ -88,7 +88,7 @@ export function createSearchClient(workerCount = DEFAULT_WORKER_COUNT) {
 
       const evaluations = await Promise.all(
         colors.map((color, index) =>
-          post(workers[index % workers.length], { type: 'evaluate', snapshot, player, color, depth }).then(
+          post(workers[index % workers.length], { type: 'evaluate', snapshot, player, color, depth, gamePly }).then(
             (response) => response.evaluation
           )
         )

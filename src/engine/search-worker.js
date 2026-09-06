@@ -5,7 +5,7 @@ const board = createBoardState();
 const engine = new GreedyEngine(board);
 
 self.onmessage = (event) => {
-  const { id, type, snapshot, player, color, depth = DEFAULT_MAX_DEPTH } = event.data;
+  const { id, type, snapshot, player, color, depth = DEFAULT_MAX_DEPTH, gamePly = 0 } = event.data;
 
   try {
     board.syncState(snapshot);
@@ -16,11 +16,11 @@ self.onmessage = (event) => {
     }
 
     if (type === 'evaluate') {
-      self.postMessage({ id, evaluation: engine.evaluateRootMove(player, color, depth) });
+      self.postMessage({ id, evaluation: engine.evaluateRootMove(player, color, depth, gamePly) });
       return;
     }
 
-    const result = engine.getBestMove(player, depth);
+    const result = engine.getBestMove(player, depth, gamePly);
     self.postMessage({ id, result });
   } catch (error) {
     self.postMessage({

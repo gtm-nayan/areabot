@@ -1,4 +1,5 @@
 import { WIDTH, HEIGHT, TOTAL_CELLS } from '../engine/config.js';
+import { LOSE_MATE_BASE, WIN_MATE_BASE } from '../engine/score-encoding.js';
 import { COLOR_HEX } from './constants.js';
 
 const COLOR_LABELS = ['B', 'Y', 'G', 'P', 'R'];
@@ -161,8 +162,8 @@ export function createUI(elements) {
   }
 
   function formatEvalScore(score) {
-    if (score > 90000) return 'Win';
-    if (score < -90000) return 'Loss';
+    if (score >= WIN_MATE_BASE) return 'Win';
+    if (score <= LOSE_MATE_BASE) return 'Loss';
     const rounded = Math.round(score);
     return rounded >= 0 ? `+${rounded}` : `${rounded}`;
   }
@@ -208,11 +209,11 @@ export function createUI(elements) {
 
   function formatEngineScore(score, matePlies) {
     if (matePlies !== null && matePlies !== undefined) {
-      if (score > 90000) return `Win in ${matePlies}`;
-      if (score < -90000) return `Loss in ${matePlies}`;
+      if (score >= WIN_MATE_BASE) return `Win in ${matePlies}`;
+      if (score <= LOSE_MATE_BASE) return `Loss in ${matePlies}`;
     }
-    if (score > 90000) return 'Win';
-    if (score < -90000) return 'Loss';
+    if (score >= WIN_MATE_BASE) return 'Win';
+    if (score <= LOSE_MATE_BASE) return 'Loss';
     const rounded = Math.round(score);
     return rounded >= 0 ? `+${rounded}` : `${rounded}`;
   }

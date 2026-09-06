@@ -349,7 +349,7 @@ export function createGame(elements) {
     const snapshot = cloneBoardSnapshot(board.getStateSnapshot());
 
     try {
-      const res = await aiSearchClient.search(snapshot, player, getSearchDepth());
+      const res = await aiSearchClient.search(snapshot, player, getSearchDepth(), historyIndex);
 
       if (enginePaused || !isAtHistoryTip()) {
         isAIWorking = false;
@@ -417,7 +417,7 @@ export function createGame(elements) {
     trainingAnalyses.set(ply, { player, status: 'computing', evaluations: null });
 
     trainingSearchClient
-      .search(snapshot, player, getSearchDepth())
+      .search(snapshot, player, getSearchDepth(), ply)
       .then((res) => {
         finishTrainingEval(ply, requestId, res);
       })
