@@ -3,74 +3,66 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Area / Flood-It (40x27 Board)</title>
+    <title>Areabot</title>
+    <link rel="stylesheet" href="/src/game/style.css" />
   </head>
   <body>
     <div class="container">
       <header>
-        <h1>AREA / FLOOD-IT</h1>
-        <div class="subtitle">Board Size: 40 x 27 (1,080 Cells)</div>
+        <h1>Areabot</h1>
+        <div class="subtitle">40 × 27 board · 1,080 cells · first to 541 wins</div>
       </header>
 
       <div class="panel controls-bar">
         <div class="control-group">
-          <label for="modeSelect">Mode:</label>
+          <label for="modeSelect">Mode</label>
           <select id="modeSelect">
-            <option value="1">Human (P1) vs AI (P2)</option>
-            <option value="2">Human vs Human</option>
-            <option value="3">AI vs AI</option>
-            <option value="4">Analysis</option>
+            <option value="hvh" selected>Human vs Human</option>
           </select>
         </div>
 
-        <div class="control-group" id="initGroup">
-          <label for="initSelect">Board Init:</label>
+        <div class="control-group">
+          <label for="initSelect">Board</label>
           <select id="initSelect">
             <option value="random" selected>Random</option>
             <option value="half-rotate">Half + Rotate 180°</option>
           </select>
         </div>
 
-        <div class="control-group">
-          <label for="depthInput">Depth:</label>
-          <input type="number" id="depthInput" min="1" max="32" value="16" />
-        </div>
-
-        <div class="control-group" id="trainingGroup">
-          <label for="trainingMode">
-            <input type="checkbox" id="trainingMode" />
-            Training Mode
-          </label>
-        </div>
-
-        <button id="restartBtn" class="btn-primary">New Game</button>
+        <button id="restartBtn" class="btn-primary" type="button">New Game</button>
       </div>
 
-      <div class="panel scoreboard">
-        <div class="player-card" id="p1Card">
+      <div class="scoreboard">
+        <div class="panel player-card" id="p1Card">
           <div class="player-header">
-            <span>Player 1 (Top-Left)</span>
+            <span class="marker marker-p1"></span>
+            <span class="player-name">Player 1</span>
+            <span class="player-corner">bottom-left</span>
             <span class="color-swatch" id="p1Swatch"></span>
           </div>
           <div class="progress-bar-bg">
             <div class="progress-bar-fill" id="p1Progress"></div>
+            <div class="progress-target"></div>
           </div>
           <div class="stat-text">
-            <span id="p1Territory">0 / 1080 cells</span>
+            <span id="p1Territory">0 cells</span>
             <span id="p1Percent">0.0%</span>
           </div>
         </div>
 
-        <div class="player-card" id="p2Card">
+        <div class="panel player-card" id="p2Card">
           <div class="player-header">
-            <span>Player 2 (Bottom-Right)</span>
+            <span class="marker marker-p2"></span>
+            <span class="player-name">Player 2</span>
+            <span class="player-corner">top-right</span>
             <span class="color-swatch" id="p2Swatch"></span>
           </div>
           <div class="progress-bar-bg">
             <div class="progress-bar-fill" id="p2Progress"></div>
+            <div class="progress-target"></div>
           </div>
           <div class="stat-text">
-            <span id="p2Territory">0 / 1080 cells</span>
+            <span id="p2Territory">0 cells</span>
             <span id="p2Percent">0.0%</span>
           </div>
         </div>
@@ -79,36 +71,24 @@
       <div class="game-play-area">
         <div class="game-board-column">
           <div class="panel canvas-container">
-            <canvas id="boardCanvas" width="800" height="540"></canvas>
+            <canvas id="boardCanvas"></canvas>
           </div>
 
-          <div class="status-banner" id="statusBanner">Select a color to start</div>
+          <div class="status-banner" id="statusBanner"></div>
 
           <div class="panel color-picker-bar" id="colorPicker"></div>
         </div>
 
         <aside class="panel move-log-panel">
           <div class="move-log-toolbar">
-            <div class="move-log-header">Move Log</div>
+            <div class="move-log-header">Moves</div>
             <div class="move-log-nav">
-              <button id="undoBtn" class="log-nav-btn" type="button" disabled title="Undo">&#8592; Undo</button>
-              <button id="redoBtn" class="log-nav-btn" type="button" disabled title="Redo">Redo &#8594;</button>
-              <button id="resumeBtn" class="log-nav-btn" type="button" disabled title="Resume engine">Resume</button>
+              <button id="undoBtn" class="log-nav-btn" type="button" disabled title="Undo (Ctrl+Z)">&#8592; Undo</button>
+              <button id="redoBtn" class="log-nav-btn" type="button" disabled title="Redo (Ctrl+Shift+Z)">Redo &#8594;</button>
             </div>
           </div>
-          <div class="move-log" id="moveLog"></div>
+          <ol class="move-log" id="moveLog"></ol>
         </aside>
-      </div>
-
-      <div id="analysisPanel" class="panel analysis-panel" hidden>
-        <label for="analysisInput">Game Record</label>
-        <p class="analysis-hint">Paste a JSON game record or compact format string, then load it for analysis or play.</p>
-        <textarea id="analysisInput" rows="5" placeholder='{"v":1,"grid":"...","moves":"..."}'></textarea>
-        <div class="analysis-actions">
-          <button id="loadRecordBtn" class="btn-primary" type="button">Load &amp; Analyze</button>
-          <button id="loadPlayBtn" class="btn-secondary" type="button">Load for Play</button>
-          <span id="analysisStatus" class="analysis-status"></span>
-        </div>
       </div>
     </div>
 
