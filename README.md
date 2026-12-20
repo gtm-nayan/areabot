@@ -25,8 +25,8 @@ Two players compete to **own cells** on a grid. On each turn, a player picks a n
 ### Setup
 
 1. Every cell is assigned a color. By default this is random; an optional **Half + Rotate 180°** mode fills only half the board randomly and mirrors it, producing a symmetric layout.
-2. **Player 1** starts at the **top-left** corner.
-3. **Player 2** starts at the **bottom-right** corner.
+2. **Player 1** starts at the **bottom-left** corner.
+3. **Player 2** starts at the **top-right** corner.
 4. Each player's **starting active color** is the underlying color of their corner cell.
 5. Corner colors are always forced to differ so both players start with distinct active colors.
 6. **Initial territory:** From each corner, the player automatically captures all **connected unowned cells** of their starting color (flood-fill). That blob is their starting territory.
@@ -34,7 +34,7 @@ Two players compete to **own cells** on a grid. On each turn, a player picks a n
 
 ### Turns
 
-- Players alternate; **Player 1 goes first**.
+- Players alternate; **Random player goes first**.
 - On your turn, you **choose one color** as your new active color.
 
 #### Valid moves
