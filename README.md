@@ -123,7 +123,7 @@ Modelled on lichess's analysis board:
 - **Eval bar** beside the board: P1's winning chances (white, from the bottom) against P2's (black, from the top).
 - **Best move on the board.** A dashed outline around what the engine's best move would capture, in place of lichess's arrow. It can be turned off in ⚙.
 - **Move tree.** On the analysis board a new move starts a **variation** instead of replacing the game. Variations show inline under the move they branch from, with nested ones in parentheses. Right-click a move, or use the buttons under the list, to make it the main line or delete it. Navigation: ← → one move, ↑/Home the start, ↓/End the end of the line. **New board** (top right) starts over on a fresh board of the chosen type.
-- **Analyze game** searches every position of the main line with all 3 moves scored (0.5 s each by default, set in ⚙). Then:
+- **Analyze game** searches every position of the main line with all 3 moves scored (0.5 s each by default, set in ⚙). It reuses your own analysis: a position you already analyzed with the engine on, all 3 moves scored, for at least that long is taken as it is, and a deeper analysis than the review's wins either way. Analyzing a reviewed position again later updates its marks once it goes deeper than the review did. Then:
   - Every move shows the score after it, and moves that gave away winning chances are marked like lichess: **?!** inaccuracy, **?** mistake, **??** blunder. Each of those gets a comment with the better move's line, which you can click to play.
   - A graph of P1's winning chances over the game, with the marked moves as dots. Click it to go to a move.
   - Per player: accuracy (lichess's per-move formula, averaged) and the number of each kind of mark. Click a count to go to the next such move.
@@ -139,6 +139,16 @@ The app adds a **15-cell tempo** for the side to move to every unproven score. E
 The marks use lichess's thresholds on that scale: a move that loses 0.1 / 0.2 / 0.3 of winning chances (on −1 to 1) is an inaccuracy / mistake / blunder. Near an even position the curve is steep, so 10 cells can be an inaccuracy. Far ahead, the same loss barely matters.
 
 **Stopping searches.** Moving around the board stops the current search without restarting the engine. The page and the engine worker share a counter that the search checks every 1,024 positions. That keeps the helper threads and the engine's table of searched positions alive between positions. Without cross-origin isolation (no shared memory), the page stops a search by restarting the worker instead.
+
+**A bigger table.** The analysis board's engine keeps 2^24 searched positions (192 MB) instead of the game page's 2^20 (12 MB). Analyzing a position also searches the positions a few moves later, so with a table that big, that work is still there when you move on. With the small one, long or three-line searches overwrite it. Measured in the browser on 4 threads, scoring all 3 moves, after analyzing move 1 and then jumping to move 5:
+
+| Before jumping to move 5 | Move 5 reached depth 18, 12 MB | 192 MB |
+|---|---|---|
+| Nothing (new engine) | 5.1 s | 2.0 s |
+| 3 s at move 1 | 2.0 s | 0.45 s |
+| 15 s at move 1 | 3.7 s | 0.46 s (depth 20 at 1.9 s) |
+
+The game page keeps 12 MB: its 1-second, single-line searches reached the same depth either way (average 16.9 vs 17.1 over a game). If the browser can't spare 192 MB (a phone, say), the engine falls back to 12 MB.
 
 ### Rules Not Implemented
 
@@ -339,7 +349,7 @@ The engine is tested from the command line: the native Rust tools for speed and 
 pnpm test                                 # JS tests (rules, WebAssembly engine, analysis board) and cargo test
 pnpm arena probcut=0 - --board test-cases/close-p2-first.json --pairs 160 --time 100   # engine vs engine (native)
 node scripts/analyze.js test-cases/close-off.json --ply 20 --time 1000   # search one position (WebAssembly)
-pnpm bench --depth 12 --threads 4         # WebAssembly benchmark on the bench positions
+pnpm bench --depth 12 --threads 4         # WebAssembly benchmark on the bench positions (--tt-bits 24: 192 MB table)
 # Native benchmark, same output format as pnpm bench, so the two can be diffed
 cargo run --release --manifest-path engine-rs/Cargo.toml --bin bench -- test-cases/bench-positions.txt --depth 8
 # Native, timed, printing each depth: a game record or the bench positions (--pos K for one)

@@ -8,6 +8,8 @@
 //     is stale: skipped if it hasn't started, stopped if it is running.
 //     Needs a cross-origin isolated page; without it the page has to
 //     terminate the worker to stop a search.
+//   { type: 'config', ttBits }  table size (2^ttBits entries) for the
+//     engines created after it; sent once, before any search.
 //   { type: 'search', id, grid, owner, active, toMove, timeMs, maxDepth, multiPv }
 //     ids increase; grid is the board's string form (board.js).
 // Worker → page:
@@ -17,9 +19,10 @@
 
 import { gridFromString } from './board.js';
 
-/** createEngine(grid: Uint8Array) → a WasmEngine (or a promise of one). */
+/** createEngine(grid: Uint8Array, { ttBits }) → a WasmEngine (or a promise of one). */
 export function serveSearches(post, onMessage, createEngine) {
   let control = null;
+  let config = {};
   let engine = null;
   let engineGrid = null;
   let queue = Promise.resolve();
@@ -34,7 +37,7 @@ export function serveSearches(post, onMessage, createEngine) {
       // One engine per board, so its table carries over between positions.
       engine?.close();
       engine = null;
-      engine = await createEngine(gridFromString(grid));
+      engine = await createEngine(gridFromString(grid), config);
       engineGrid = grid;
     }
     engine.setPosition({ owner, active, toMove });
@@ -51,6 +54,10 @@ export function serveSearches(post, onMessage, createEngine) {
   onMessage((data) => {
     if (data.type === 'control') {
       control = new Int32Array(data.buffer);
+      return;
+    }
+    if (data.type === 'config') {
+      config = { ttBits: data.ttBits };
       return;
     }
     queue = queue

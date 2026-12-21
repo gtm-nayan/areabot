@@ -41,7 +41,10 @@ const saveSettings = () => localStorage.setItem(SETTINGS_KEY, JSON.stringify(set
 // One search at a time: analysis of the position on the board (live). Game
 // analysis runs its own searches and pauses it.
 
-const client = createEngine();
+// A 192 MB table (2^24 positions; the game page keeps 12 MB): long and
+// multi-line searches overflow the small one, losing what earlier moves
+// found. Measured: depth 18 in 1.1–1.9 s instead of 5–7 s with 3 lines.
+const client = createEngine({ ttBits: 24 });
 const search = { node: null, running: false, depth: 0 };
 let review = null; // { running, done, total } while or after analysing the game
 let threads = 1; // as the engine last reported
@@ -51,12 +54,25 @@ const keep = (r) => ({
   move: r.move, score: r.score, depth: r.depth, toMove: r.toMove, pv: r.pv, lines: r.lines ?? [], nodes: r.nodes, ms: r.ms,
 });
 
-/** The node's live analysis, replaced by a deeper one (or one with lines, if wanted). */
+/** Whether analysis `r` scored every legal move at `n`, as the move marks need. */
+const scoresAll = (n, r) => !!r && r.lines.length > 0 && r.lines.length >= legalMoves(n.state).length;
+
+/**
+ * The node's live analysis, replaced by a deeper one (or one with lines, if
+ * wanted). A live analysis of every move that goes deeper than the node's
+ * game analysis replaces that too, so the move marks use the best known.
+ * Returns whether it did.
+ */
 function cacheEval(node, r) {
   threads = r.threads ?? threads;
   const old = node.eval;
   const wantLines = settings.lines > 1;
   if (!old || r.depth >= old.depth || (wantLines && r.lines?.length && !old.lines.length)) node.eval = keep(r);
+  if (node.review && scoresAll(node, node.eval) && node.eval.depth > node.review.depth) {
+    node.review = node.eval;
+    return true;
+  }
+  return false;
 }
 
 /** The best analysis known for a node: the deeper of live analysis and game analysis. */
@@ -80,12 +96,12 @@ function maybeStartEngine() {
   client.search(request, (info) => {
     if (search.node !== node) return;
     search.depth = info.depth;
-    cacheEval(node, info);
+    if (cacheEval(node, info)) renderTree(); // deeper move marks
     renderLive();
   }).then((r) => {
     if (search.node !== node) return;
     search.running = false;
-    if (r) cacheEval(node, r);
+    if (r && cacheEval(node, r)) renderTree();
     renderLive();
   }, showError);
 }
@@ -94,17 +110,26 @@ function maybeStartEngine() {
 
 async function analyzeGame() {
   if (review?.running) return;
+  // In game order. (From the last move back reached no deeper: 15.1 vs 15.3
+  // average depth at 0.5 s a move on a 32-move game. Each search already
+  // covers the move played next, so the table helps either way.)
   const nodes = mainline(root).filter((n) => !n.state.result && !n.review);
   const job = { running: true, done: 0, total: nodes.length };
   cancelSearch();
   review = job;
   render();
   for (const n of nodes) {
-    const r = await client.search(searchRequest(n.state, { timeMs: settings.reviewTime, multiPv: true }));
-    if (review !== job || !job.running) return;
-    if (r) {
-      n.review = keep(r);
-      threads = r.threads ?? threads;
+    if (scoresAll(n, n.eval) && n.eval.ms >= settings.reviewTime) {
+      // Already analysed live, every move, for at least as long as a review.
+      n.review = n.eval;
+    } else {
+      const r = await client.search(searchRequest(n.state, { timeMs: settings.reviewTime, multiPv: true }));
+      if (review !== job || !job.running) return;
+      if (r) {
+        threads = r.threads ?? threads;
+        const own = keep(r);
+        n.review = scoresAll(n, n.eval) && n.eval.depth > own.depth ? n.eval : own;
+      }
     }
     job.done++;
     renderReviewProgress();

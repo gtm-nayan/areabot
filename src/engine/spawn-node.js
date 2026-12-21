@@ -2,7 +2,7 @@
 // loads the module from disk and starts helper threads with worker_threads.
 import { Worker } from 'node:worker_threads';
 import { readFileSync } from 'node:fs';
-import { WasmEngine } from './wasm-engine.js';
+import { openEngine } from './wasm-engine.js';
 
 export function spawnNodeHelper() {
   const worker = new Worker(new URL('./helper-node.js', import.meta.url));
@@ -22,7 +22,10 @@ export function loadModule(threaded = true) {
   return modules[file];
 }
 
-/** An engine on `threads` threads (1 = this one). close() ends its helpers. */
-export function createEngine(grid, threads = 1, { threaded = true } = {}) {
-  return new WasmEngine(loadModule(threaded), grid, { threads, spawn: spawnNodeHelper });
+/**
+ * An engine on `threads` threads (1 = this one), with 2^ttBits table
+ * entries if they fit in memory (see openEngine). close() ends its helpers.
+ */
+export function createEngine(grid, threads = 1, { threaded = true, ttBits } = {}) {
+  return openEngine(loadModule(threaded), grid, { threads, spawn: spawnNodeHelper, ttBits });
 }

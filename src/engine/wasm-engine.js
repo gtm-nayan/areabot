@@ -21,6 +21,8 @@ const PAGE = 65536;
 const INITIAL_PAGES = 256;
 const MAX_PAGES = 8192;
 const STACK_PAGES = 16; // 1 MiB per helper thread
+// Transposition table: 2^bits entries of 12 bytes. 20 = 12 MB.
+export const DEFAULT_TT_BITS = 20;
 // Result block layout, see engine-rs/src/wasm.rs.
 const MAX_PV = 64;
 const MAX_LINES = 3;
@@ -92,9 +94,11 @@ export class WasmEngine {
    * @param {{ threads?: number, spawn?: () => object, ttBits?: number }} opts
    *   threads > 1 needs the threaded module and `spawn`, which starts one
    *   helper worker and returns { post(msg), onMessage(cb), terminate() }
-   *   (the worker runs serveHelper from helper-core.js).
+   *   (the worker runs serveHelper from helper-core.js). Throws if the
+   *   table doesn't fit in memory; openEngine falls back to a smaller one.
    */
-  constructor(module, grid, { threads = 1, spawn = null, ttBits = 20 } = {}) {
+  constructor(module, grid, { threads = 1, spawn = null, ttBits = DEFAULT_TT_BITS } = {}) {
+    this.ttBits = ttBits;
     const threaded = WebAssembly.Module.imports(module).some((i) => i.kind === 'memory')
       && WebAssembly.Module.exports(module).some((e) => e.name === '__wasm_init_tls');
     this.threads = threaded && spawn ? Math.max(1, threads) : 1;
@@ -114,12 +118,12 @@ export class WasmEngine {
     this.searchId = 0;
     if (this.threads === 1) {
       this.shared = 0;
-      this.main = x.engine_new(this.gridPtr, 0, 0);
+      this.main = x.engine_new(this.gridPtr, 0, 0, ttBits);
       this.ready = Promise.resolve();
       return;
     }
     this.shared = x.shared_new(ttBits);
-    this.main = x.engine_new(this.gridPtr, this.shared, 0);
+    this.main = x.engine_new(this.gridPtr, this.shared, 0, 0);
     const readies = [];
     for (let t = 1; t < this.threads; t++) {
       const handle = spawn();
@@ -205,5 +209,20 @@ export class WasmEngine {
   close() {
     for (const { handle } of this.helpers) handle.terminate();
     this.helpers = [];
+  }
+}
+
+/**
+ * A WasmEngine, falling back to the default table size when a bigger one
+ * doesn't fit (a phone may refuse a 192 MB allocation; the module then
+ * traps). The failed attempt's memory and instance are dropped, so the
+ * fallback starts clean. engine.ttBits says which size it got.
+ */
+export function openEngine(module, grid, opts = {}) {
+  try {
+    return new WasmEngine(module, grid, opts);
+  } catch (e) {
+    if (!(opts.ttBits > DEFAULT_TT_BITS)) throw e;
+    return new WasmEngine(module, grid, { ...opts, ttBits: DEFAULT_TT_BITS });
   }
 }

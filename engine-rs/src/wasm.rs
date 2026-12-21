@@ -119,15 +119,17 @@ pub unsafe extern "C" fn shared_free(shared: *const Shared) {
 }
 
 /// An engine for `grid` (CELLS color indices). With `shared` null it is a
-/// plain single-threaded engine; otherwise one thread of a parallel search,
-/// a helper if `helper` is set (helpers run until stopped).
+/// plain single-threaded engine with its own table of 2^tt_bits entries (0:
+/// the default size); otherwise one thread of a parallel search, using the
+/// shared table, and a helper if `helper` is set (helpers run until stopped).
 #[no_mangle]
-pub unsafe extern "C" fn engine_new(grid: *const u8, shared: *const Shared, helper: u32) -> *mut Handle {
+pub unsafe extern "C" fn engine_new(grid: *const u8, shared: *const Shared, helper: u32, tt_bits: u32) -> *mut Handle {
     install_panic_hook();
     let grid = std::slice::from_raw_parts(grid, CELLS);
     let opts = Options::default();
     let engine = if shared.is_null() {
-        Engine::new(grid, opts)
+        let tt_bits = if tt_bits == 0 { opts.tt_bits } else { tt_bits };
+        Engine::new(grid, Options { tt_bits, ..opts })
     } else {
         Arc::increment_strong_count(shared);
         let shared = Arc::from_raw(shared);

@@ -6,7 +6,7 @@
 // otherwise the single-threaded build runs on this one.
 
 import { serveSearches } from './search-server.js';
-import { WasmEngine } from './wasm-engine.js';
+import { openEngine } from './wasm-engine.js';
 import threadedUrl from './areabot.wasm?url';
 import singleUrl from './areabot-single.wasm?url';
 
@@ -32,5 +32,5 @@ function spawnBrowserHelper() {
 serveSearches(
   (msg) => self.postMessage(msg),
   (cb) => { self.onmessage = (e) => cb(e.data); },
-  async (grid) => new WasmEngine(await modulePromise, grid, { threads, spawn: spawnBrowserHelper }),
+  async (grid, { ttBits }) => openEngine(await modulePromise, grid, { threads, spawn: spawnBrowserHelper, ttBits }),
 );

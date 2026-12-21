@@ -15,7 +15,7 @@ export function serveHelper(post, onMessage) {
     if (msg.type === 'init') {
       memory = msg.memory;
       x = startThread(msg.module, memory, { ownStack: true });
-      engine = x.engine_new(msg.gridPtr, msg.shared, 1);
+      engine = x.engine_new(msg.gridPtr, msg.shared, 1, 0);
       ownerPtr = x.areabot_alloc(CELLS);
       post({ type: 'ready' });
     } else if (msg.type === 'search') {

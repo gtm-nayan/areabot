@@ -134,4 +134,22 @@ describe('WebAssembly engine', () => {
       expect(r.depth).toBeGreaterThan(3);
     }
   });
+
+  it('takes a bigger table, and falls back to the default when it does not fit', async () => {
+    const s = createGame(generateGrid('random', rng(41)));
+    for (const [threads, threaded] of [[1, false], [1, true], [4, true]]) {
+      // 2^22 entries (48 MB) fit; 2^26 (768 MB) is over the 512 MB memory limit.
+      for (const [asked, got] of [[22, 22], [26, 20]]) {
+        const engine = createEngine(s.grid, threads, { threaded, ttBits: asked });
+        try {
+          expect(engine.ttBits).toBe(got);
+          engine.setPosition(s);
+          const r = await engine.think({ timeMs: null, maxDepth: 5, multiPv: true });
+          expect(r.lines.map((l) => l.move).sort()).toEqual(legalMoves(s));
+        } finally {
+          engine.close();
+        }
+      }
+    }
+  });
 });

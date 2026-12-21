@@ -7,5 +7,5 @@ import { createEngine } from './spawn-node.js';
 serveSearches(
   (msg) => parentPort.postMessage(msg),
   (cb) => parentPort.on('message', cb),
-  (grid) => createEngine(grid, workerData?.threads ?? 1),
+  (grid, { ttBits }) => createEngine(grid, workerData?.threads ?? 1, { ttBits }),
 );
