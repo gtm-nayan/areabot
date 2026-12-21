@@ -14,6 +14,9 @@ export default defineConfig({
   publicDir: 'public',
   build: {
     outDir: 'dist',
+    rollupOptions: {
+      input: { home: 'index.html', play: 'play.html', analysis: 'analysis.html' },
+    },
   },
   server: { headers: isolation },
   preview: { headers: isolation },

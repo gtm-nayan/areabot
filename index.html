@@ -7,201 +7,93 @@
     <link rel="stylesheet" href="/src/game/style.css" />
   </head>
   <body>
-    <div class="container">
+    <div class="container home">
       <header>
         <h1>Areabot</h1>
         <div class="subtitle">40 × 27 board · 1,080 cells · first to 541 wins</div>
       </header>
 
-      <div class="panel controls-bar">
-        <div class="control-group">
-          <label for="modeSelect">Mode</label>
-          <select id="modeSelect">
-            <option value="hva" selected>Human (P1) vs AI (P2)</option>
-            <option value="hvh">Human vs Human</option>
-            <option value="ava">AI vs AI</option>
-            <option value="analysis">Analysis board</option>
-          </select>
-        </div>
+      <p class="intro">
+        You start in a corner. Each turn, pick a color: your territory takes it on and captures every
+        touching cell of that color. The first to own more than half the board wins.
+      </p>
 
-        <div class="control-group" id="aiTimeGroup">
-          <label for="timeSelect">AI time</label>
-          <select id="timeSelect">
-            <option value="250">0.25 s</option>
-            <option value="500">0.5 s</option>
-            <option value="1000" selected>1 s</option>
-            <option value="2000">2 s</option>
-            <option value="5000">5 s</option>
-          </select>
-        </div>
+      <div class="mode-grid">
+        <form class="panel mode-card" action="play.html" method="get">
+          <input type="hidden" name="mode" value="ai" />
+          <h2>Play the computer</h2>
+          <label class="field">
+            <span>You play</span>
+            <select name="side">
+              <option value="1">Player 1 · bottom-left</option>
+              <option value="2">Player 2 · top-right</option>
+              <option value="random">Either, at random</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Computer thinks</span>
+            <select name="time">
+              <option value="250">0.25 s a move</option>
+              <option value="500">0.5 s a move</option>
+              <option value="1000" selected>1 s a move</option>
+              <option value="2000">2 s a move</option>
+              <option value="5000">5 s a move</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Board</span>
+            <select name="board">
+              <option value="random">Random</option>
+              <option value="half-rotate">Half + Rotate 180°</option>
+            </select>
+          </label>
+          <button class="btn-primary" type="submit">Play</button>
+        </form>
 
-        <div class="control-group">
-          <label for="initSelect">Board</label>
-          <select id="initSelect">
-            <option value="random" selected>Random</option>
-            <option value="half-rotate">Half + Rotate 180°</option>
-          </select>
-        </div>
+        <form class="panel mode-card" action="play.html" method="get">
+          <input type="hidden" name="mode" value="local" />
+          <h2>Two players, one screen</h2>
+          <p class="card-note">Take turns on the same device.</p>
+          <label class="field">
+            <span>Board</span>
+            <select name="board">
+              <option value="random">Random</option>
+              <option value="half-rotate">Half + Rotate 180°</option>
+            </select>
+          </label>
+          <button class="btn-primary" type="submit">Play</button>
+        </form>
 
-        <button id="restartBtn" class="btn-primary" type="button">New Game</button>
+        <div class="panel mode-card">
+          <h2>Play a friend online</h2>
+          <form class="card-part" id="createForm">
+            <p class="card-note">Start a game and send your friend the link.</p>
+            <label class="field">
+              <span>Board</span>
+              <select name="board">
+                <option value="random">Random</option>
+                <option value="half-rotate">Half + Rotate 180°</option>
+              </select>
+            </label>
+            <button class="btn-primary" type="submit">Create a game</button>
+          </form>
+          <form class="card-part join" id="joinForm">
+            <label class="field stacked">
+              <span>Got a link or a room code?</span>
+              <input name="invite" type="text" placeholder="Paste it here" autocomplete="off" spellcheck="false" />
+            </label>
+            <button class="btn-secondary" type="submit">Join</button>
+            <div class="form-msg" id="joinMsg" role="alert"></div>
+          </form>
+        </div>
       </div>
 
-      <div class="scoreboard">
-        <div class="panel player-card" id="p1Card">
-          <div class="player-header">
-            <span class="marker marker-p1"></span>
-            <span class="player-name" id="p1Name">Player 1</span>
-            <span class="player-corner">bottom-left</span>
-            <span class="color-swatch" id="p1Swatch"></span>
-          </div>
-          <div class="progress-bar-bg">
-            <div class="progress-bar-fill" id="p1Progress"></div>
-            <div class="progress-target"></div>
-          </div>
-          <div class="stat-text">
-            <span id="p1Territory">0 cells</span>
-            <span id="p1Percent">0.0%</span>
-          </div>
-        </div>
-
-        <div class="panel player-card" id="p2Card">
-          <div class="player-header">
-            <span class="marker marker-p2"></span>
-            <span class="player-name" id="p2Name">Player 2</span>
-            <span class="player-corner">top-right</span>
-            <span class="color-swatch" id="p2Swatch"></span>
-          </div>
-          <div class="progress-bar-bg">
-            <div class="progress-bar-fill" id="p2Progress"></div>
-            <div class="progress-target"></div>
-          </div>
-          <div class="stat-text">
-            <span id="p2Territory">0 cells</span>
-            <span id="p2Percent">0.0%</span>
-          </div>
-        </div>
-      </div>
-
-      <div class="game-play-area">
-        <div class="game-board-column">
-          <div class="board-row">
-            <div class="panel canvas-container">
-              <canvas id="boardCanvas"></canvas>
-              <div class="preview-badge" id="previewBadge" hidden></div>
-            </div>
-            <div class="eval-bar" id="evalBar" title="Winning chances (P2 top, P1 bottom)">
-              <div class="eval-bar-fill" id="evalBarFill"></div>
-              <div class="eval-bar-mid"></div>
-              <span class="eval-bar-text" id="evalBarText"></span>
-            </div>
-          </div>
-
-          <div class="status-banner" id="statusBanner"></div>
-
-          <div class="panel color-picker-bar" id="colorPicker"></div>
-
-          <div class="panel review-panel" id="reviewPanel" hidden>
-            <div class="review-head">
-              <div class="review-title">P1's winning chances</div>
-              <div class="review-summary" id="reviewSummary"></div>
-            </div>
-            <div class="graph-wrap" id="graphWrap">
-              <svg id="evalGraph" class="eval-graph" role="img" aria-label="P1's winning chances by move"></svg>
-              <div class="graph-tip" id="graphTip" hidden></div>
-            </div>
-          </div>
-        </div>
-
-        <aside class="side-column">
-          <section class="panel engine-panel" id="enginePanel">
-            <div class="engine-head">
-              <label class="switch" title="Local analysis (L)">
-                <input type="checkbox" id="engineToggle" />
-                <span class="switch-track"></span>
-              </label>
-              <div class="engine-eval" id="engineEval">–</div>
-              <div class="engine-meta">
-                <div class="engine-name" id="engineName">Areabot</div>
-                <div class="engine-info" id="engineInfo">Analysis off</div>
-              </div>
-              <button id="engineSettingsBtn" class="icon-btn" type="button" title="Engine settings" aria-expanded="false">⚙</button>
-            </div>
-            <div class="engine-settings" id="engineSettings" hidden>
-              <label class="setting">
-                <span>Lines</span>
-                <select id="linesSelect">
-                  <option value="1">1</option>
-                  <option value="3" selected>3 (every move)</option>
-                </select>
-              </label>
-              <label class="setting">
-                <span>Think up to</span>
-                <select id="analysisTimeSelect">
-                  <option value="5000">5 s</option>
-                  <option value="15000">15 s</option>
-                  <option value="30000" selected>30 s</option>
-                  <option value="120000">2 min</option>
-                  <option value="0">no limit</option>
-                </select>
-              </label>
-              <label class="setting">
-                <span>Best move on board</span>
-                <input type="checkbox" id="showBestToggle" checked />
-              </label>
-              <label class="setting">
-                <span>Game analysis, per move</span>
-                <select id="reviewTimeSelect">
-                  <option value="250">0.25 s</option>
-                  <option value="500" selected>0.5 s</option>
-                  <option value="1000">1 s</option>
-                  <option value="3000">3 s</option>
-                </select>
-              </label>
-            </div>
-            <div class="engine-lines" id="engineLines"></div>
-          </section>
-
-          <section class="panel moves-panel">
-            <div class="move-tree" id="moveTree"></div>
-            <div class="moves-actions" id="movesActions">
-              <button id="analyzeBtn" class="act-btn" type="button">Analyze game</button>
-              <div class="review-progress" id="reviewProgress" hidden>
-                <div class="review-progress-bar"><div id="reviewProgressFill"></div></div>
-                <span id="reviewProgressText"></span>
-                <button id="reviewCancelBtn" class="act-btn small" type="button">Stop</button>
-              </div>
-              <button id="resumeBtn" class="act-btn accent" type="button" hidden>Resume from here</button>
-              <button id="promoteBtn" class="act-btn" type="button" hidden>Make main line</button>
-              <button id="deleteBtn" class="act-btn" type="button" hidden>Delete from here</button>
-            </div>
-            <div class="nav-bar">
-              <button id="firstBtn" class="nav-btn" type="button" title="First (↑ or Home)">⏮</button>
-              <button id="prevBtn" class="nav-btn" type="button" title="Back (←)">◀</button>
-              <button id="nextBtn" class="nav-btn" type="button" title="Forward (→)">▶</button>
-              <button id="lastBtn" class="nav-btn" type="button" title="Last (↓ or End)">⏭</button>
-              <button id="recordBtn" class="nav-btn" type="button" title="Copy or load a game record">⇅</button>
-            </div>
-          </section>
-
-          <section class="panel record-panel" id="recordPanel" hidden>
-            <div class="record-head">Game record <span class="dim">(test-cases format)</span></div>
-            <textarea id="recordText" spellcheck="false" rows="5" placeholder="Paste a record: {&quot;grid&quot;: &quot;…&quot;, &quot;moves&quot;: &quot;…&quot;}"></textarea>
-            <div class="record-actions">
-              <button id="copyRecordBtn" class="act-btn" type="button">Copy this game</button>
-              <button id="loadRecordBtn" class="act-btn accent" type="button">Load</button>
-              <label class="act-btn file-btn">Open file…<input type="file" id="recordFile" accept=".json,application/json" hidden /></label>
-            </div>
-            <div class="record-msg" id="recordMsg"></div>
-          </section>
-        </aside>
-      </div>
+      <a class="panel analysis-link" href="analysis.html">
+        <strong>Analysis board</strong>
+        <span>Explore positions with the engine, review a game, or load a game record.</span>
+      </a>
     </div>
 
-    <div class="context-menu" id="contextMenu" hidden>
-      <button type="button" data-action="promote">Make main line</button>
-      <button type="button" data-action="delete">Delete from here</button>
-    </div>
-
-    <script type="module" src="/src/game/main.js"></script>
+    <script type="module" src="/src/pages/home.js"></script>
   </body>
 </html>

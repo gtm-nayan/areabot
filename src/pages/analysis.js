@@ -1,26 +1,27 @@
-import {
-  WIDTH, HEIGHT, CELLS, TARGET_WIN, COLORS, P1, P2, NONE,
-  generateGrid, createGame, cloneState, applyMove, legalMoves, previewGain, gridToString,
-} from '../engine/board.js';
+// The analysis board, modelled on lichess's: the engine's lines, a move tree
+// with variations, game analysis with move marks and a graph, and records.
+// The main line travels in the URL fragment (links.js).
+
+import { P1, P2, COLORS, generateGrid, createGame, cloneState, applyMove, legalMoves } from '../engine/board.js';
 import { formatEval, displayScore, p1Chances, judgeMove } from '../engine/score.js';
-import { EngineClient } from '../engine/engine-client.js';
+import { createEngine, searchRequest } from '../game/engine.js';
+import { $, h, chip, moveNumber, formatCount, keepInView, typing } from '../game/dom.js';
+import { BoardView } from '../game/board-view.js';
+import { renderScores, renderPicker } from '../game/panels.js';
+import { analysisUrl, recordFromHash } from '../game/links.js';
 import {
   createRoot, play, lineFrom, mainline, isMainline, makeMainline, remove, findById,
   turnOf, opensTurn, toRecord, fromRecord,
-} from './tree.js';
+} from '../game/tree.js';
 
-const $ = (id) => document.getElementById(id);
-const canvas = $('boardCanvas');
-const ctx = canvas.getContext('2d');
-const MARKER = { [P1]: '#ffffff', [P2]: '#111111' };
-const MIN_AI_DELAY = 350; // ms, so engine moves are visible
+const NAMES = { [P1]: 'Player 1', [P2]: 'Player 2' };
 const JUDGEMENT_COLOR = { inaccuracy: '#56b4e9', mistake: '#e69f00', blunder: '#df5353' };
 
 // ---------- state ----------
 
+const view = new BoardView($('boardCanvas'));
 let root; // the game tree (tree.js); the main line is the game
 let current; // the node on the board
-let gridKey; // the board as a string, identifies it to the engine
 let hoverColor = null; // color button under the pointer: rings what it captures
 let preview = null; // { state, label } while the pointer is on an engine line
 let menuNode = null; // the move a context menu is open for
@@ -36,37 +37,14 @@ const settings = {
 };
 const saveSettings = () => localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
 
-// ---------- players ----------
-
-const mode = () => $('modeSelect').value; // 'hva' | 'hvh' | 'ava' | 'analysis'
-const analysisMode = () => mode() === 'analysis';
-const isAI = (p) => mode() === 'ava' || (mode() === 'hva' && p === P2);
-const hasHuman = () => mode() !== 'ava';
-const playerName = (p) => `Player ${p}${isAI(p) ? ' (AI)' : ''}`;
-const thinkTime = () => Number($('timeSelect').value);
-/** In a game against the AI, it moves only at the end of the game so far. */
-const aiToMove = () => !analysisMode() && !current.state.result && isAI(current.state.toMove) && !current.children.length;
-
 // ---------- engine ----------
-// One search at a time: the AI's move, or analysis of the position on the
-// board (live). Game analysis runs its own searches and pauses both.
+// One search at a time: analysis of the position on the board (live). Game
+// analysis runs its own searches and pauses it.
 
-const client = new EngineClient(() => {
-  const worker = new Worker(new URL('../engine/worker.js', import.meta.url), { type: 'module' });
-  return {
-    post: (msg) => worker.postMessage(msg),
-    onMessage: (cb) => { worker.onmessage = (e) => cb(e.data); },
-    terminate: () => worker.terminate(),
-  };
-}, window.crossOriginIsolated === true);
-
-const search = { kind: null, node: null, running: false, startedAt: 0, timer: 0, depth: 0 };
+const client = createEngine();
+const search = { node: null, running: false, depth: 0 };
 let review = null; // { running, done, total } while or after analysing the game
 let threads = 1; // as the engine last reported
-
-const request = (state, extra) => ({
-  grid: gridKey, owner: state.owner, active: state.active, toMove: state.toMove, maxDepth: 63, ...extra,
-});
 
 /** What a node keeps of a search result. */
 const keep = (r) => ({
@@ -90,56 +68,39 @@ function analysisOf(node) {
 }
 
 function cancelSearch() {
-  clearTimeout(search.timer);
   if (!review?.running) client.cancel();
-  Object.assign(search, { kind: null, node: null, running: false, depth: 0 });
+  Object.assign(search, { node: null, running: false, depth: 0 });
 }
 
-function startSearch(kind, node, extra) {
-  Object.assign(search, { kind, node, running: true, startedAt: performance.now(), depth: 0 });
-  const mine = () => search.node === node && search.kind === kind;
-  return client.search(request(node.state, extra), (info) => {
-    if (!mine()) return;
+function maybeStartEngine() {
+  if (review?.running || current.state.result || !settings.engineOn) return;
+  const node = current;
+  Object.assign(search, { node, running: true, depth: 0 });
+  const request = searchRequest(node.state, { timeMs: settings.analysisTime || null, multiPv: settings.lines > 1 });
+  client.search(request, (info) => {
+    if (search.node !== node) return;
     search.depth = info.depth;
     cacheEval(node, info);
     renderLive();
   }).then((r) => {
-    if (!mine()) return null;
+    if (search.node !== node) return;
     search.running = false;
     if (r) cacheEval(node, r);
     renderLive();
-    return r;
   }, showError);
-}
-
-function maybeStartEngine() {
-  if (review?.running || current.state.result) return;
-  if (aiToMove()) {
-    const node = current;
-    startSearch('ai', node, { timeMs: thinkTime() }).then((r) => {
-      if (!r) return;
-      const wait = Math.max(0, MIN_AI_DELAY - (performance.now() - search.startedAt));
-      search.timer = setTimeout(() => {
-        if (current === node && aiToMove()) commitMove(r.move);
-      }, wait);
-    });
-  } else if (settings.engineOn) {
-    startSearch('live', current, { timeMs: settings.analysisTime || null, multiPv: settings.lines > 1 });
-  }
 }
 
 // ---------- game analysis ----------
 
 async function analyzeGame() {
   if (review?.running) return;
-  if (!analysisMode()) $('modeSelect').value = 'analysis';
   const nodes = mainline(root).filter((n) => !n.state.result && !n.review);
   const job = { running: true, done: 0, total: nodes.length };
   cancelSearch();
   review = job;
   render();
   for (const n of nodes) {
-    const r = await client.search(request(n.state, { timeMs: settings.reviewTime, multiPv: true }));
+    const r = await client.search(searchRequest(n.state, { timeMs: settings.reviewTime, multiPv: true }));
     if (review !== job || !job.running) return;
     if (r) {
       n.review = keep(r);
@@ -161,9 +122,9 @@ function stopReview() {
   refresh();
 }
 
-// ---------- game flow ----------
+// ---------- moving around ----------
 
-/** Re-render and (re)start whatever the engine should be doing now. */
+/** Re-render and (re)start the live analysis. */
 function refresh() {
   cancelSearch();
   hoverColor = null;
@@ -178,7 +139,6 @@ function startGame(newRoot) {
   client.cancel();
   root = newRoot;
   current = root;
-  gridKey = gridToString(root.state.grid);
   refresh();
 }
 
@@ -187,21 +147,11 @@ function newGame() {
   startGame(createRoot(createGame(grid, Math.random() < 0.5 ? P1 : P2)));
 }
 
-/**
- * Play `color` from the current position. On the analysis board a new move
- * starts a variation; in a game it replaces whatever followed.
- */
+/** Play `color` from the current position: a new move starts a variation. */
 function commitMove(color) {
   if (!legalMoves(current.state).includes(color)) return;
-  if (!analysisMode() && !current.children.some((c) => c.move === color)) current.children.length = 0;
   current = play(current, color);
   refresh();
-}
-
-/** A move from the color buttons or keys. Ignored while the AI owns the turn. */
-function humanMove(color) {
-  if (!analysisMode() && isAI(current.state.toMove)) return;
-  commitMove(color);
 }
 
 function goTo(node) {
@@ -210,29 +160,8 @@ function goTo(node) {
   refresh();
 }
 
-/** Ctrl+Z: back to the previous position where a human is to move. */
-function takeback() {
-  let n = current.parent;
-  while (n?.parent && !analysisMode() && hasHuman() && isAI(n.state.toMove)) n = n.parent;
-  goTo(n);
-}
-
-/** Ctrl+Shift+Z: forward, past the AI's replies. */
-function takeforward() {
-  let n = current.children[0];
-  while (n?.children.length && !analysisMode() && hasHuman() && isAI(n.state.toMove)) n = n.children[0];
-  goTo(n);
-}
-
-/** In a game, viewing an earlier position: let the AI play on from here. */
-function resume() {
-  current.children.length = 0;
-  refresh();
-}
-
 /** Play an engine line up to and including move `idx`. */
 function playLine(line, idx) {
-  if (!analysisMode()) return;
   let n = current;
   for (const m of line.pv.slice(0, idx + 1)) n = play(n, m);
   goTo(n);
@@ -259,33 +188,8 @@ function showError(e) {
   banner.className = 'status-banner over';
 }
 
-// ---------- small helpers ----------
+// ---------- scores ----------
 
-/** Black or white text, whichever reads better on `hex`. */
-function textOn(hex) {
-  const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
-  return 0.299 * r + 0.587 * g + 0.114 * b > 150 ? '#000' : '#fff';
-}
-
-function h(tag, props = {}, ...kids) {
-  const el = document.createElement(tag);
-  for (const [k, v] of Object.entries(props)) {
-    if (v == null || v === false) continue;
-    if (k === 'class') el.className = v;
-    else if (k === 'style') el.style.cssText = v;
-    else if (k === 'dataset') Object.assign(el.dataset, v);
-    else el.setAttribute(k, v === true ? '' : v);
-  }
-  el.append(...kids.flat().filter((x) => x != null && x !== false));
-  return el;
-}
-
-const chip = (c) => h('span', {
-  class: 'chip', style: `--c:${COLORS[c].hex};color:${textOn(COLORS[c].hex)}`, title: COLORS[c].name,
-}, COLORS[c].letter);
-
-const moveNumber = (ply) => `${Math.ceil(ply / 2)}${ply % 2 ? '.' : '…'}`;
-const formatCount = (n) => (n < 1000 ? `${n}` : n < 1e6 ? `${Math.round(n / 1000)}k` : `${(n / 1e6).toFixed(1)}M`);
 const leaderClass = (score, toMove) => {
   const v = (toMove === P1 ? 1 : -1) * displayScore(score);
   return v > 0 ? 'lead-p1' : v < 0 ? 'lead-p2' : '';
@@ -330,117 +234,14 @@ function evalAfter(n) {
 
 // ---------- board ----------
 
-function resizeCanvas() {
-  const cssWidth = canvas.parentElement.clientWidth - 16; // container padding
-  const cssHeight = (cssWidth * HEIGHT) / WIDTH;
-  const dpr = window.devicePixelRatio || 1;
-  canvas.style.height = `${cssHeight}px`;
-  canvas.width = Math.round(cssWidth * dpr);
-  canvas.height = Math.round(cssHeight * dpr);
-  drawBoard();
-}
-
-/** Cells `color` would capture for the side to move. */
-function captured(state, color) {
-  const next = cloneState(state);
-  applyMove(next, color);
-  return next.owner.map((o, i) => (o !== state.owner[i] ? 1 : 0));
-}
-
-/** Path along the outer edges of the marked cells. */
-function outline(cells, cell) {
-  ctx.beginPath();
-  for (let i = 0; i < CELLS; i++) {
-    if (!cells[i]) continue;
-    const col = i % WIDTH;
-    const x = col * cell;
-    const y = Math.floor(i / WIDTH) * cell;
-    if (i < WIDTH || !cells[i - WIDTH]) { ctx.moveTo(x, y); ctx.lineTo(x + cell, y); }
-    if (i >= CELLS - WIDTH || !cells[i + WIDTH]) { ctx.moveTo(x, y + cell); ctx.lineTo(x + cell, y + cell); }
-    if (col === 0 || !cells[i - 1]) { ctx.moveTo(x, y); ctx.lineTo(x, y + cell); }
-    if (col === WIDTH - 1 || !cells[i + 1]) { ctx.moveTo(x + cell, y); ctx.lineTo(x + cell, y + cell); }
-  }
-}
-
 function drawBoard() {
   if (!current) return;
-  const state = preview?.state ?? current.state;
-  const cell = canvas.width / WIDTH;
-  const { grid, owner, active } = state;
-
-  // Rings: cells the hovered color would capture for the side to move.
-  let rings = null;
-  if (!preview && hoverColor !== null && legalMoves(state).includes(hoverColor)) {
-    const next = cloneState(state);
-    applyMove(next, hoverColor);
-    rings = next.owner;
-  }
-
-  const colorOf = (i) => (owner[i] === NONE ? grid[i] : active[owner[i]]);
-  ctx.clearRect(0, 0, canvas.width, canvas.height);
-  for (let i = 0; i < CELLS; i++) {
-    ctx.fillStyle = COLORS[colorOf(i)].hex;
-    ctx.fillRect((i % WIDTH) * cell, Math.floor(i / WIDTH) * cell, cell + 0.5, cell + 0.5);
-  }
-
-  // Territory borders: an edge wherever ownership changes.
-  ctx.strokeStyle = '#000';
-  ctx.lineWidth = Math.max(1, cell * 0.12);
-  ctx.beginPath();
-  for (let i = 0; i < CELLS; i++) {
-    const x = (i % WIDTH) * cell;
-    const y = Math.floor(i / WIDTH) * cell;
-    if (i % WIDTH < WIDTH - 1 && owner[i] !== owner[i + 1] && (owner[i] || owner[i + 1])) {
-      ctx.moveTo(x + cell, y);
-      ctx.lineTo(x + cell, y + cell);
-    }
-    if (i < CELLS - WIDTH && owner[i] !== owner[i + WIDTH] && (owner[i] || owner[i + WIDTH])) {
-      ctx.moveTo(x, y + cell);
-      ctx.lineTo(x + cell, y + cell);
-    }
-  }
-  ctx.stroke();
-
-  // Ownership markers, and the hover rings.
-  const r = cell * 0.14;
-  for (let i = 0; i < CELLS; i++) {
-    const cx = (i % WIDTH) * cell + cell / 2;
-    const cy = Math.floor(i / WIDTH) * cell + cell / 2;
-    if (owner[i] !== NONE) {
-      ctx.fillStyle = MARKER[owner[i]];
-      ctx.beginPath();
-      ctx.arc(cx, cy, r, 0, Math.PI * 2);
-      ctx.fill();
-    } else if (rings && rings[i] !== NONE) {
-      ctx.strokeStyle = MARKER[rings[i]];
-      ctx.lineWidth = Math.max(1, cell * 0.09);
-      ctx.beginPath();
-      ctx.arc(cx, cy, cell * 0.26, 0, Math.PI * 2);
-      ctx.stroke();
-    }
-  }
-
-  // The engine's best move: an outline around what it captures (lichess's arrow).
-  const best = bestMove();
-  if (!preview && hoverColor === null && best !== null) {
-    const cells = captured(state, best);
-    ctx.lineJoin = 'round';
-    outline(cells, cell);
-    ctx.strokeStyle = 'rgba(0, 0, 0, 0.8)';
-    ctx.lineWidth = Math.max(2, cell * 0.3);
-    ctx.stroke();
-    ctx.strokeStyle = '#fff';
-    ctx.lineWidth = Math.max(1, cell * 0.12);
-    ctx.setLineDash([cell * 0.45, cell * 0.3]);
-    ctx.stroke();
-    ctx.setLineDash([]);
-  }
+  view.draw({ state: preview?.state ?? current.state, hover: preview ? null : hoverColor, best: preview ? null : bestMove() });
 }
 
 /** The engine's suggestion for the position on the board, when it should be shown. */
 function bestMove() {
   if (!settings.engineOn || !settings.showBest || current.state.result) return null;
-  if (search.kind === 'ai' && search.node === current) return null; // the AI's own thinking
   const a = analysisOf(current);
   return a && legalMoves(current.state).includes(a.move) ? a.move : null;
 }
@@ -452,83 +253,42 @@ function setPreview(p) {
   if (p) badge.textContent = p.label;
   if (current) {
     drawBoard();
-    renderScores();
+    renderScores(preview?.state ?? current.state, NAMES);
   }
 }
 
 // ---------- rendering ----------
 
-function renderScores() {
-  const state = preview?.state ?? current.state;
-  for (const p of [P1, P2]) {
-    const n = state.counts[p];
-    const k = p === P1 ? 'p1' : 'p2';
-    $(`${k}Name`).textContent = analysisMode() ? `Player ${p}` : playerName(p);
-    $(`${k}Swatch`).style.background = COLORS[state.active[p]].hex;
-    $(`${k}Swatch`).title = COLORS[state.active[p]].name;
-    $(`${k}Progress`).style.width = `${(n / CELLS) * 100}%`;
-    $(`${k}Progress`).style.background = COLORS[state.active[p]].hex;
-    $(`${k}Territory`).textContent = `${n} ${n === 1 ? 'cell' : 'cells'} · ${Math.max(0, TARGET_WIN - n)} to win`;
-    $(`${k}Percent`).textContent = `${((n / CELLS) * 100).toFixed(1)}%`;
-    const card = $(`${k}Card`);
-    card.classList.toggle('to-move', !state.result && state.toMove === p);
-    card.classList.toggle('winner', state.result?.winner === p);
-  }
-}
-
 function renderStatus() {
   const banner = $('statusBanner');
   const { result, counts, toMove } = current.state;
   banner.className = 'status-banner';
-  const viewing = !analysisMode() && current.children.length > 0;
   if (result?.winner) {
     const w = result.winner;
-    banner.textContent = `${analysisMode() ? `Player ${w}` : playerName(w)} wins, ${counts[w]} – ${counts[w === P1 ? P2 : P1]}`;
+    banner.textContent = `${NAMES[w]} wins, ${counts[w]} – ${counts[w === P1 ? P2 : P1]}`;
     banner.classList.add('over');
   } else if (result?.draw) {
     banner.textContent = `Draw, ${counts[P1]} – ${counts[P2]}`;
     banner.classList.add('over');
-  } else if (analysisMode()) {
-    banner.textContent = `Analysis board · Player ${toMove} to move${current.ply === 0 ? ' (chosen at random)' : ''}`;
-  } else if (viewing) {
-    banner.textContent = `Viewing turn ${turnOf(current) || 0} · ${playerName(toMove)} to move · ⏭ returns to the game`;
-    banner.classList.add('viewing');
   } else {
-    const opening = current.ply === 0 ? ' (chosen at random)' : '';
-    banner.textContent = `${playerName(toMove)} ${isAI(toMove) ? 'is thinking…' : 'to move'}${opening}`;
+    banner.textContent = `${NAMES[toMove]} to move`;
   }
 }
 
-function renderPicker() {
-  const picker = $('colorPicker');
-  const state = current.state;
-  const legal = legalMoves(state);
+function renderColorButtons() {
+  const { state } = current;
   const a = state.result ? null : analysisOf(current);
-  const best = bestMove();
-  picker.replaceChildren();
-  picker.classList.toggle('locked', !state.result && !analysisMode() && isAI(state.toMove));
-  COLORS.forEach((col, c) => {
-    const holder = [P1, P2].find((p) => state.active[p] === c);
-    const line = a?.lines.find((l) => l.move === c) ?? (a?.move === c ? a : null);
-    const btn = h('button', {
-      type: 'button',
-      class: `color-btn${c === best ? ' best' : ''}`,
-      style: `--c:${col.hex};color:${textOn(col.hex)}`,
-      disabled: !legal.includes(c),
-      title: holder ? `Player ${holder}'s color` : `${col.name} (key ${c + 1})`,
+  renderPicker($('colorPicker'), state, {
+    best: bestMove(),
+    evalOf: (c) => {
+      const line = a?.lines.find((l) => l.move === c) ?? (a?.move === c ? a : null);
+      return line ? formatEval(line.score, a.toMove) : null;
     },
-    h('span', { class: 'key' }, `${c + 1}`),
-    h('span', { class: 'name' }, col.name),
-    h('span', { class: 'gain' }, holder ? `P${holder}` : legal.includes(c) ? `+${previewGain(state, c)}` : ''),
-    line && legal.includes(c) ? h('span', { class: 'btn-eval' }, formatEval(line.score, a.toMove)) : null);
-    btn.addEventListener('click', () => humanMove(c));
-    const on = () => { hoverColor = c; drawBoard(); };
-    const off = () => { hoverColor = null; drawBoard(); };
-    btn.addEventListener('mouseenter', on);
-    btn.addEventListener('mouseleave', off);
-    btn.addEventListener('focus', on);
-    btn.addEventListener('blur', off);
-    picker.append(btn);
+    onPick: commitMove,
+    onHover: (c) => {
+      hoverColor = c;
+      drawBoard();
+    },
   });
 }
 
@@ -572,7 +332,6 @@ function renderEngine() {
   const rate = a?.ms > 0 ? ` · ${formatCount(Math.round((a.nodes / a.ms) * 1000))} nodes/s` : '';
   let status;
   if (review?.running) status = `Analyzing the game: ${review.done}/${review.total}`;
-  else if (thinking && search.kind === 'ai') status = `${playerName(state.toMove)} thinking · depth ${search.depth}`;
   else if (state.result) status = `Final: ${state.counts[P1]} – ${state.counts[P2]}`;
   else if (!settings.engineOn && a) status = `Game analysis · depth ${a.depth}`;
   else if (!settings.engineOn) status = 'Analysis off · press L';
@@ -601,7 +360,7 @@ function renderEngine() {
 function renderLive() {
   renderEngine();
   renderEvalBar();
-  renderPicker();
+  renderColorButtons();
   drawBoard();
   if (isMainline(current)) renderGraph();
 }
@@ -615,7 +374,7 @@ function moveCell(n) {
     type: 'button',
     class: `move-cell${n === current ? ' current' : ''}`,
     dataset: { id: n.id },
-    title: `${playerName(n.player)}: ${COLORS[n.move].name}, +${n.gained} cells${j?.kind ? ` · ${j.kind}` : ''}`,
+    title: `${NAMES[n.player]}: ${COLORS[n.move].name}, +${n.gained} cells${j?.kind ? ` · ${j.kind}` : ''}`,
   },
   chip(n.move),
   h('span', { class: 'mc-name' }, COLORS[n.move].name),
@@ -712,31 +471,17 @@ function renderTree() {
   if (line.length === 1) rows.push(h('div', { class: 'tree-empty' }, 'No moves yet'));
   if (current.state.result && isMainline(current)) rows.push(h('div', { class: 'tree-result' }, `${finalText(current.state)}, ${current.state.counts[P1]} – ${current.state.counts[P2]}`));
   el.replaceChildren(...rows.filter(Boolean));
-
-  // Keep the current move in view, scrolling only the list (the list is the
-  // moves' offsetParent; its header row sticks to the top).
-  const cur = el.querySelector('.current');
-  if (cur) {
-    const header = el.querySelector('.tree-head')?.offsetHeight ?? 0;
-    const top = cur.offsetTop;
-    if (top - header < el.scrollTop) el.scrollTop = top - header - 4;
-    else if (top + cur.offsetHeight > el.scrollTop + el.clientHeight) el.scrollTop = top + cur.offsetHeight - el.clientHeight + 4;
-  } else if (current === lineFrom(root).at(-1)) {
-    el.scrollTop = el.scrollHeight;
-  }
+  keepInView(el, current === lineFrom(root).at(-1));
 }
 
 function renderActions() {
-  const game = !analysisMode();
   const unreviewed = mainline(root).some((n) => !n.state.result && !n.review);
   $('analyzeBtn').hidden = review?.running || !unreviewed || mainline(root).length < 2;
   $('analyzeBtn').textContent = review && !review.running ? 'Analyze new moves' : 'Analyze game';
-  $('resumeBtn').hidden = !(game && current.children.length && !current.state.result && isAI(current.state.toMove));
-  $('promoteBtn').hidden = !(analysisMode() && !isMainline(current));
-  $('deleteBtn').hidden = !(analysisMode() && current.parent);
+  $('promoteBtn').hidden = isMainline(current);
+  $('deleteBtn').hidden = !current.parent;
   $('firstBtn').disabled = $('prevBtn').disabled = !current.parent;
   $('nextBtn').disabled = $('lastBtn').disabled = !current.children.length;
-  $('aiTimeGroup').hidden = analysisMode();
   renderReviewProgress();
 }
 
@@ -867,9 +612,11 @@ function hideGraphTip() {
 }
 
 function render() {
-  renderScores();
+  // The URL carries the main line, so a reload or a shared link keeps it.
+  history.replaceState(null, '', analysisUrl(root));
+  renderScores(preview?.state ?? current.state, NAMES);
   renderStatus();
-  renderPicker();
+  renderColorButtons();
   renderEngine();
   renderEvalBar();
   renderTree();
@@ -881,7 +628,7 @@ function render() {
 // ---------- context menu ----------
 
 function openMenu(node, evt) {
-  if (!analysisMode() || !node) return;
+  if (!node) return;
   evt.preventDefault();
   menuNode = node;
   const menu = $('contextMenu');
@@ -912,15 +659,16 @@ function copyRecord() {
   ) ?? setRecordMsg('Select the text above and copy it.');
 }
 
-function loadRecord(text) {
+/** Load a record (text or object) onto the board, at its last move. False if it isn't valid. */
+function loadRecord(record) {
   try {
-    const newRoot = fromRecord(text);
-    $('modeSelect').value = 'analysis';
-    startGame(newRoot);
+    startGame(fromRecord(record));
     goTo(lineFrom(root).at(-1));
     setRecordMsg(`Loaded ${mainline(root).length - 1} moves; Player ${root.state.toMove} moved first.`);
+    return true;
   } catch (e) {
     setRecordMsg(e.message, false);
+    return false;
   }
 }
 
@@ -928,12 +676,6 @@ function loadRecord(text) {
 
 $('restartBtn').addEventListener('click', newGame);
 $('initSelect').addEventListener('change', newGame);
-$('modeSelect').addEventListener('change', () => {
-  // A game continues along the path to the position on the board.
-  if (!analysisMode()) makeMainline(current);
-  refresh();
-});
-$('timeSelect').addEventListener('change', refresh);
 
 $('engineToggle').addEventListener('change', (e) => {
   settings.engineOn = e.target.checked;
@@ -978,7 +720,6 @@ $('moveTree').addEventListener('click', (e) => {
   const suggested = e.target.closest('.comment .pv-move');
   if (suggested) {
     // The line the game analysis preferred: play it from before the mistake.
-    if (!analysisMode()) $('modeSelect').value = 'analysis';
     let n = findById(root, Number(suggested.dataset.from));
     for (const m of (n?.review?.lines[0]?.pv ?? []).slice(0, Number(suggested.dataset.idx) + 1)) n = play(n, m);
     goTo(n);
@@ -1003,7 +744,6 @@ window.addEventListener('click', (e) => { if (!e.target.closest('#contextMenu'))
 
 $('analyzeBtn').addEventListener('click', analyzeGame);
 $('reviewCancelBtn').addEventListener('click', stopReview);
-$('resumeBtn').addEventListener('click', resume);
 $('promoteBtn').addEventListener('click', () => promote(current));
 $('deleteBtn').addEventListener('click', () => deleteFrom(current));
 $('firstBtn').addEventListener('click', () => goTo(root));
@@ -1034,13 +774,7 @@ graph.addEventListener('click', (e) => {
 });
 
 window.addEventListener('keydown', (e) => {
-  if (e.target instanceof HTMLSelectElement || e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
-  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
-    e.preventDefault();
-    e.shiftKey ? takeforward() : takeback();
-    return;
-  }
-  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  if (typing(e) || e.metaKey || e.ctrlKey || e.altKey) return;
   const keys = {
     ArrowLeft: () => goTo(current.parent),
     ArrowRight: () => goTo(current.children[0]),
@@ -1048,7 +782,7 @@ window.addEventListener('keydown', (e) => {
     Home: () => goTo(root),
     ArrowDown: () => goTo(lineFrom(current).at(-1)),
     End: () => goTo(lineFrom(current).at(-1)),
-    ' ': () => { const best = bestMove(); if (best !== null) humanMove(best); },
+    ' ': () => { const best = bestMove(); if (best !== null) commitMove(best); },
     l: () => { settings.engineOn = !settings.engineOn; saveSettings(); refresh(); },
     Escape: () => { closeMenu(); setPreview(null); },
   };
@@ -1058,10 +792,14 @@ window.addEventListener('keydown', (e) => {
     return;
   }
   const n = Number(e.key);
-  if (n >= 1 && n <= COLORS.length) humanMove(n - 1);
+  if (n >= 1 && n <= COLORS.length) commitMove(n - 1);
 });
 
-new ResizeObserver(resizeCanvas).observe(canvas.parentElement);
 new ResizeObserver(() => { if (root) renderGraph(); }).observe($('graphWrap'));
-newGame();
-resizeCanvas();
+
+// A game from the URL (the game page's Analyze link, or a reload), else a new board.
+const fromUrl = recordFromHash();
+if (!fromUrl || !loadRecord(fromUrl)) {
+  newGame();
+  if (fromUrl) $('recordPanel').hidden = false; // shows why the link's game didn't load
+}

@@ -81,14 +81,31 @@ That is a strict majority (more than 50% of the board).
 
 The only draw is a **540–540 split** when all 1,080 cells are owned and neither player reached 541. Because players always have exactly 3 legal color choices, there is no other way to end in a tie.
 
-### Play Modes
+### Pages and play modes
 
-- **Human (P1) vs AI (P2)**
-- **Human vs Human**
-- **AI vs AI**
-- **Analysis board** (see below)
+The app has three pages:
 
-In a game you can step back through the moves (◀ ▶, arrow keys, or click a move). The AI only plays at the end of the game so far. Playing a different move from an earlier position replaces what followed. "Resume from here" lets the AI play on from an earlier position.
+- **Home** (`index.html`): pick a mode.
+  - **Play the computer.** Choose your side (or either at random), how long the computer thinks per move, and the board type.
+  - **Two players, one screen.**
+  - **Play a friend online.** "Create a game" opens a game with a new room code and a link to send; the friend opens the link, or pastes it or the code into "Join".
+- **Game** (`play.html`): the board, the scores and the move list. The settings travel in the URL (`?mode=ai&side=1&time=1000&board=random`, `?mode=local`, `?mode=remote&room=…`). You can step back through the moves (◀ ▶, arrow keys, or click a move). Against the computer or on one screen, **Undo** (Ctrl+Z) takes back the last move (against the computer, back to your last turn), and playing a different move from an earlier position replaces what followed. **Analyze ↗** opens the game on the analysis board in a new tab (online, once the game is over).
+- **Analysis board** (`analysis.html`): see below. The game's main line is kept in the URL fragment (`#first=…&moves=…&grid=…`), so a reload or a shared link opens the same game.
+
+### Online play
+
+Online games need no server of ours and no account: the two browsers exchange messages through public [Nostr](https://nostr.com/) relays (`src/game/room.js`).
+
+- **How.** Each browser publishes its messages as Nostr events to six public relays and subscribes to the other's there. The events are ephemeral (kinds 20000–29999), so relays pass them on without storing them. A hash of the room code names the room, and the room code keys AES-GCM encryption, so relays see only scrambled data. Each event is signed (Schnorr over secp256k1, `@noble/secp256k1`) with a key made for that page load, as Nostr requires.
+- **Reliable delivery.** Relays can drop, repeat or reorder events, and every message goes to all six. So each side numbers its messages, resends them until the other side acknowledges them, and delivers what it receives in order and exactly once. A heartbeat every 4 s shows whether the other side is there (after 15 s of silence it counts as away); a reload is a new session, which the other side treats as its opponent leaving and coming back.
+- **Speed.** In testing, a game connected about 1–2 seconds after both pages opened, a reloaded page reconnected in under a second, and each move reached the other side in about 0.2 seconds.
+- **Why not a direct WebRTC link.** That was tried first (with [Trystero](https://github.com/dmotz/trystero)). It failed between two private windows on one computer in some browsers and on some networks: when neither browser offers a local address and the router won't loop traffic back to its own public address, or when a network blocks UDP. Only a TURN relay server, which needs an account, fixes that. Relays reachable over WebSockets work on almost any network, and the extra 0.2 s per move doesn't matter in a turn-based game.
+- **The relays.** Picked from 32 public relays tested from here: they passed ephemeral events along in 0.2–0.5 s. Some relays refuse ephemeral events, and any can go down, so the game uses six at once; it needs only one. If none can be reached for 10 s, it shows an error. The list is `RELAYS` in `src/game/room.js`.
+- **A fair board.** Boards often favor one corner, so neither player gets to pick the board (`src/game/remote.js`). Each side picks a random number and first sends only its hash, then both reveal. The hash of the two numbers decides the board, who plays which corner and who moves first. A side that receives a number not matching its hash shows an error.
+- **Checking moves.** Each side replays and checks every move it receives; an illegal or out-of-turn move is refused and shown as an error.
+- **Reloads and dropped connections.** Each tab keeps its game in `sessionStorage`. When the two sides reconnect, they exchange the game and the one that is behind catches up. A side that lost its game entirely gets it back from the other.
+- **Rematch.** After a game, a new one (new random numbers, new board) starts once both players press Rematch.
+- **Limits.** Nothing stops a player from consulting the engine in another tab, and anyone with the link can join the room.
 
 ### Analysis board
 
@@ -97,7 +114,7 @@ Modelled on lichess's analysis board:
 - **Engine panel.** Switch it on with the toggle or **L**. It searches the position on the board until the time in its settings (⚙: 5 s to no limit) and shows the score, depth and speed. It also shows **every legal move** (all 3) with its own score and expected line. Scoring every move searches each with an open window (`multi_pv` in the Rust engine), which costs about 25% more work to the same depth. "Lines: 1" in ⚙ goes back to finding only the best. Hover over a move in a line to see that position on the board; click it to play the line up to there. **Space** plays the best move. The color buttons show each move's score too.
 - **Eval bar** beside the board: P1's winning chances (white, from the bottom) against P2's (black, from the top).
 - **Best move on the board.** A dashed outline around what the engine's best move would capture, in place of lichess's arrow. It can be turned off in ⚙.
-- **Move tree.** On the analysis board a new move starts a **variation** instead of replacing the game. Variations show inline under the move they branch from, with nested ones in parentheses. Right-click a move, or use the buttons under the list, to make it the main line or delete it. Navigation: ← → one move, ↑/Home the start, ↓/End the end of the line, Ctrl+Z back to your last turn in a game.
+- **Move tree.** On the analysis board a new move starts a **variation** instead of replacing the game. Variations show inline under the move they branch from, with nested ones in parentheses. Right-click a move, or use the buttons under the list, to make it the main line or delete it. Navigation: ← → one move, ↑/Home the start, ↓/End the end of the line. **New board** (top right) starts over on a fresh board of the chosen type.
 - **Analyze game** searches every position of the main line with all 3 moves scored (0.5 s each by default, set in ⚙). Then:
   - Every move shows the score after it, and moves that gave away winning chances are marked like lichess: **?!** inaccuracy, **?** mistake, **??** blunder. Each of those gets a comment with the better move's line, which you can click to play.
   - A graph of P1's winning chances over the game, with the marked moves as dots. Click it to go to a move.
@@ -353,8 +370,12 @@ It is still one board, so confirm a change that helps there on random boards bef
 - `src/engine/helper-*.js`, `src/engine/spawn-node.js` — helper threads for browsers (Web Workers) and Node (`worker_threads`)
 - `src/engine/score.js` — scores: descriptions ("P1 +40", "#3"), the tempo, winning chances, move judgements
 - `src/game/tree.js` — the move tree (main line and variations) and game records
-- `src/game/main.js`, `src/game/style.css` — UI, game loop and analysis board
+- `src/game/remote.js` — online games: agreeing on a fair board, checking moves, reconnecting, rematches (no DOM or networking; tested in `remote.test.js`)
+- `src/game/room.js` — the connection for online games: encrypted, ordered messages over public Nostr relays (tested against fake relays in `room.test.js`)
+- `src/game/board-view.js`, `panels.js`, `dom.js` — the board canvas, the scoreboard and color buttons, DOM helpers
+- `src/game/engine.js`, `links.js` — the engine worker for the pages; links between pages and room codes
+- `src/game/style.css` — styles for all pages
+- `index.html`, `play.html`, `analysis.html` — the three pages, with their scripts in `src/pages/` (`home.js`, `play.js`, `analysis.js`)
 - `scripts/analyze.js` — run the engine on one position from the command line
 - `scripts/bench-wasm.js` — WebAssembly benchmark (`pnpm bench`), same output as the native one
 - `test-cases/` — game records, the 16 bench positions and 160 random boards for the arena
-- `index.html` — main app entry point
