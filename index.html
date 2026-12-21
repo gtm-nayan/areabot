@@ -4,6 +4,8 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Areabot</title>
+    <!-- On hosts that can't send COOP/COEP headers (GitHub Pages), a service worker adds them so the AI can use threads. -->
+    <script src="./coi-serviceworker.js"></script>
     <link rel="stylesheet" href="/src/game/style.css" />
   </head>
   <body>

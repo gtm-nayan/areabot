@@ -9,7 +9,13 @@ pnpm install
 pnpm dev
 ```
 
-The project uses pnpm (pinned in `package.json`'s `packageManager`). The AI is written in Rust (`engine-rs/`) and runs in the browser as WebAssembly. `pnpm dev`, `pnpm build` and `pnpm test` first build it with `pnpm build:wasm` (`scripts/build-wasm.sh`). That needs Rust's `nightly-2026-01-01` toolchain with its `rust-src` component: stable Rust has no multi-threaded WebAssembly standard library (`AREABOT_WASM_TOOLCHAIN` picks another nightly). The AI searches on up to 4 threads when the page is cross-origin isolated; the dev and preview servers send the two headers (`vite.config.js`), and any other host must send them too. Without them it runs single-threaded.
+The project uses pnpm (pinned in `package.json`'s `packageManager`). The AI is written in Rust (`engine-rs/`) and runs in the browser as WebAssembly. `pnpm dev`, `pnpm build` and `pnpm test` first build it with `pnpm build:wasm` (`scripts/build-wasm.sh`). That needs Rust's `nightly-2026-01-01` toolchain with its `rust-src` component: stable Rust has no multi-threaded WebAssembly standard library (`AREABOT_WASM_TOOLCHAIN` picks another nightly). The AI searches on up to 4 threads when the page is cross-origin isolated. The dev and preview servers send the two headers this needs (`vite.config.js`). Hosts that can't send headers, such as GitHub Pages, get them from a service worker, [coi-serviceworker](https://github.com/gzuidhof/coi-serviceworker) (`public/coi-serviceworker.js`, MIT). Without either, the AI runs single-threaded.
+
+### Deploying
+
+The game is static files, hosted on GitHub Pages at https://gtm-nayan.github.io/areabot/. Every push to `main` runs `.github/workflows/pages.yml`: it installs pnpm, Node and both Rust toolchains, runs `pnpm test` (which builds the WebAssembly first), builds the pages and deploys `dist/`. The build uses relative paths (`base: './'`), so it works under any subfolder.
+
+- **Threads on GitHub Pages.** On a visitor's first visit, coi-serviceworker registers and reloads the page once; after that the page is cross-origin isolated and the AI uses 4 threads. Where service workers are off (Firefox private windows, some locked-down browsers) the AI runs on one thread instead. Online play is unaffected either way: its WebSockets to the Nostr relays don't need the headers.
 
 ## Game Rules
 
@@ -364,6 +370,8 @@ It is still one board, so confirm a change that helps there on random boards bef
 - `src/engine/board.js` — rules: board setup, legal moves, captures, win/draw
 - `engine-rs/` — the engine, in Rust: region graph, evaluation, alpha-beta search, multi-threaded search (`src/lib.rs`), the WebAssembly interface (`src/wasm.rs`), the native benchmark and arena (`src/bin/`), and a flamegraph script for macOS `sample` output (`scripts/flamegraph.mjs`); `cargo test` for its unit tests
 - `scripts/build-wasm.sh` — builds `engine-rs` into `src/engine/areabot.wasm` (threads) and `areabot-single.wasm` (not checked in)
+- `public/coi-serviceworker.js` — coi-serviceworker 0.1.7 (MIT, license beside it), copied as published: makes pages cross-origin isolated on hosts that can't send the headers
+- `.github/workflows/pages.yml` — tests, builds and deploys to GitHub Pages on every push to `main`
 - `src/engine/wasm-engine.js` — runs the WebAssembly engine, starting helper threads for multi-threaded search
 - `src/engine/worker.js`, `src/engine/search-server.js` — the app's engine worker: one search at a time, skipping or stopping the ones the page no longer wants (`worker-node.js` runs it in Node for tests)
 - `src/engine/engine-client.js` — the page's side of the engine worker: start and cancel searches
