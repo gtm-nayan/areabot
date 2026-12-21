@@ -34,15 +34,19 @@ export class BoardView {
 
   /**
    * Draw `state`. `hover`: a color whose capture to ring; `best`: a move to
-   * outline (the engine's suggestion).
+   * outline (the engine's suggestion); `flip`: turn the board 180°, so
+   * Player 2's corner is at the bottom-left.
    */
   draw(view) {
     this.view = view;
     if (!view?.state || !this.canvas.width) return;
-    const { state, hover = null, best = null } = view;
+    const { state, hover = null, best = null, flip = false } = view;
     const { ctx } = this;
     const cell = this.canvas.width / WIDTH;
     const { grid, owner, active } = state;
+    // Everything below draws in board coordinates; flipping is one transform.
+    if (flip) ctx.setTransform(-1, 0, 0, -1, this.canvas.width, this.canvas.height);
+    else ctx.setTransform(1, 0, 0, 1, 0, 0);
 
     // Rings: cells the hovered color would capture for the side to move.
     let rings = null;

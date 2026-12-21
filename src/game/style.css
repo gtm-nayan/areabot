@@ -133,6 +133,26 @@ button:disabled { cursor: default; }
 }
 .game-board-column { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 .board-row { display: flex; gap: 8px; align-items: stretch; }
+/* Player labels by their corners: the top player's is top-right, the bottom player's bottom-left. */
+.board-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 3px 11px 3px 6px;
+  border-radius: 999px;
+  border: 1px solid var(--panel-border);
+  background: var(--panel);
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 18px;
+}
+.board-tag[hidden] { display: none; }
+.board-tag.tag-top { align-self: flex-end; margin-bottom: -6px; }
+.board-tag.tag-bottom { align-self: flex-start; margin-top: -6px; }
+.board-tag.you { color: var(--text); border-color: var(--accent); }
+.board-tag.to-move { box-shadow: 0 0 0 1px var(--accent); }
+.tag-swatch { width: 14px; height: 14px; border-radius: 4px; border: 1.5px solid rgba(255, 255, 255, 0.25); }
 .canvas-container {
   position: relative;
   flex: 1;

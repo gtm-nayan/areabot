@@ -209,6 +209,7 @@ function render() {
   renderRemote();
   renderActions();
   renderStatus();
+  renderTags();
   $('colorPicker').hidden = !root;
   if (!root) {
     $('moveList').replaceChildren(h('div', { class: 'tree-empty' }, 'The game starts when your opponent joins.'));
@@ -227,7 +228,36 @@ function render() {
   draw();
 }
 
-const draw = () => view.draw(root && { state: current.state, hover: canMove() ? hoverColor : null });
+/** This browser's player, if it has one (not on a shared screen). */
+function mySeat() {
+  if (mode === 'ai') return human;
+  return match?.game?.seat ?? null;
+}
+
+/** The board turns 180° for Player 2, so your corner is always at the bottom. */
+const flipped = () => mySeat() === P2;
+
+const draw = () => view.draw(root && { state: current.state, hover: canMove() ? hoverColor : null, flip: flipped() });
+
+/** The labels at the board's edges, beside each player's corner: you at the bottom. */
+function renderTags() {
+  const nm = names();
+  const bottom = flipped() ? P2 : P1;
+  for (const [slot, p] of [['bottom', bottom], ['top', opponent(bottom)]]) {
+    const tag = $(`${slot}Tag`);
+    tag.hidden = !root;
+    if (!root) continue;
+    const { state } = current;
+    $(`${slot}TagName`).textContent = nm[p];
+    $(`${slot}TagSwatch`).style.background = COLORS[state.active[p]].hex;
+    tag.title = `${nm[p]}: Player ${p === P1 ? 1 : 2}`;
+    tag.classList.toggle('you', nm[p] === 'You');
+    tag.classList.toggle('to-move', !state.result && state.toMove === p);
+  }
+  // The scoreboard says where each corner is on screen.
+  $('p1Corner').textContent = bottom === P1 ? 'bottom-left' : 'top-right';
+  $('p2Corner').textContent = bottom === P2 ? 'bottom-left' : 'top-right';
+}
 
 function renderStatus() {
   const el = $('statusBanner');
