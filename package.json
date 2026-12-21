@@ -4,11 +4,17 @@
   "version": "1.0.0",
   "type": "module",
   "scripts": {
+    "build:wasm": "sh scripts/build-wasm.sh",
+    "predev": "npm run build:wasm",
     "dev": "vite",
+    "prebuild": "npm run build:wasm",
     "build": "vite build",
     "preview": "vite preview",
-    "test": "vitest run",
-    "test:watch": "vitest"
+    "pretest": "npm run build:wasm",
+    "test": "vitest run && cargo test --release --quiet --manifest-path engine-rs/Cargo.toml",
+    "test:watch": "vitest",
+    "bench": "node scripts/bench-wasm.js",
+    "arena": "cargo run --release --quiet --manifest-path engine-rs/Cargo.toml --bin arena --"
   },
   "devDependencies": {
     "vite": "^6.0.0",

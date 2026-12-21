@@ -1,0 +1,27 @@
+[package]
+name = "areabot-engine"
+version = "0.1.0"
+edition = "2021"
+description = "The Areabot search engine; the app runs it as WebAssembly (scripts/build-wasm.sh)"
+publish = false
+
+[lib]
+path = "src/lib.rs"
+
+[features]
+# Keeps the hot functions out of line so a profiler can attribute time to
+# them (slightly slower; for profiling builds only).
+profile = []
+
+[[bin]]
+name = "bench"
+path = "src/bin/bench.rs"
+
+[[bin]]
+name = "arena"
+path = "src/bin/arena.rs"
+
+[profile.release]
+lto = true
+codegen-units = 1
+panic = "abort"

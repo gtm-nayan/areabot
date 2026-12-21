@@ -3,3 +3,11 @@ dist
 .DS_Store
 *.local
 __pycache__
+
+# Rust build output (engine-rs)
+engine-rs/target
+# Built from engine-rs by scripts/build-wasm.sh (npm run build:wasm)
+src/engine/*.wasm
+
+# Claude Code: personal settings (.claude/launch.json is shared)
+.claude/settings.local.json

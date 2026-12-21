@@ -1,0 +1,128 @@
+import { describe, it, expect } from 'vitest';
+import { P1, P2, COLORS, generateGrid, createGame, legalMoves, applyMove, cloneState } from '../engine/board.js';
+import {
+  createRoot, play, pathTo, lineFrom, mainline, isMainline, makeMainline, remove, findById,
+  turnOf, opensTurn, toRecord, fromRecord,
+} from './tree.js';
+import { MATE, KNOWN, TEMPO, formatEval, moverChances, p1Chances, judgeMove } from '../engine/score.js';
+
+function rng(seed) {
+  return () => {
+    seed |= 0; seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+const newRoot = (seed = 1, first = P1) => createRoot(createGame(generateGrid('random', rng(seed)), first));
+
+describe('move tree', () => {
+  it('keeps each position, and reuses a child when its move is played again', () => {
+    const root = newRoot();
+    const [a, b] = legalMoves(root.state);
+    const n1 = play(root, a);
+    expect(n1.player).toBe(P1);
+    expect(n1.ply).toBe(1);
+    const expected = cloneState(root.state);
+    expect(n1.gained).toBe(applyMove(expected, a));
+    expect(n1.state.owner).toEqual(expected.owner);
+    expect(root.state.toMove).toBe(P1); // the parent's position is untouched
+    expect(play(root, a)).toBe(n1);
+    const n2 = play(root, b);
+    expect(root.children).toEqual([n1, n2]);
+    expect(() => play(root, root.state.active[P1])).toThrow();
+  });
+
+  it('tells the main line from variations, and promotes and deletes them', () => {
+    const root = newRoot();
+    const [a, b] = legalMoves(root.state);
+    const main = lineFrom(play(root, a));
+    let n = main[0];
+    for (let i = 0; i < 4; i++) n = play(n, legalMoves(n.state)[0]);
+    const side = play(play(root, b), legalMoves(play(root, b).state)[1]);
+    expect(mainline(root)).toHaveLength(6);
+    expect(isMainline(n)).toBe(true);
+    expect(isMainline(side)).toBe(false);
+    expect(pathTo(side).map((x) => x.ply)).toEqual([0, 1, 2]);
+
+    makeMainline(side);
+    expect(isMainline(side)).toBe(true);
+    expect(mainline(root).at(-1)).toBe(side);
+    expect(isMainline(n)).toBe(false);
+    expect(findById(root, n.id)).toBe(n);
+
+    expect(remove(side.parent)).toBe(root);
+    expect(findById(root, side.id)).toBe(null);
+    expect(mainline(root).at(-1)).toBe(n);
+  });
+
+  it('numbers turns from the first mover', () => {
+    const root = newRoot(2, P2);
+    let n = root;
+    const turns = [];
+    for (let i = 0; i < 5; i++) {
+      n = play(n, legalMoves(n.state)[0]);
+      turns.push([turnOf(n), opensTurn(n), n.player]);
+    }
+    expect(turns).toEqual([[1, true, P2], [1, false, P1], [2, true, P2], [2, false, P1], [3, true, P2]]);
+  });
+
+  it('round-trips records, inferring the first mover when missing', () => {
+    const root = newRoot(3, P2);
+    let n = root;
+    for (let i = 0; i < 12; i++) n = play(n, legalMoves(n.state)[i % 3]);
+    play(root, legalMoves(root.state)[2]); // a variation: not part of the record
+    const rec = toRecord(root);
+    expect(rec.first).toBe(P2);
+    expect(rec.moves).toHaveLength(12);
+    expect(rec.moves).toBe(mainline(root).slice(1).map((x) => COLORS[x.move].letter).join(''));
+    const back = fromRecord(JSON.stringify(rec));
+    expect(mainline(back).at(-1).state.owner).toEqual(n.state.owner);
+    expect(back.state.toMove).toBe(P2);
+
+    // Without "first", whichever player makes every move legal.
+    const { first: _, ...noFirst } = rec;
+    const inferred = fromRecord(noFirst);
+    expect(mainline(inferred)).toHaveLength(13);
+    expect(() => fromRecord({ ...rec, moves: 'X' })).toThrow(/unknown color/);
+    expect(() => fromRecord({ grid: 'B' })).toThrow();
+  });
+});
+
+describe('score helpers', () => {
+  it('formats scores from P1\'s side, with the tempo for the side to move', () => {
+    expect(formatEval(42 - TEMPO, P1)).toBe('+42');
+    expect(formatEval(42 - TEMPO, P2)).toBe('−42');
+    expect(formatEval(-TEMPO, P2)).toBe('0');
+    expect(formatEval(0, P1)).toBe(`+${TEMPO}`);
+    expect(formatEval(MATE - 1, P1)).toBe('#1');
+    expect(formatEval(MATE - 4, P1)).toBe('#2');
+    expect(formatEval(MATE - 3, P2)).toBe('#−2');
+    expect(formatEval(-(KNOWN + 30), P1)).toBe('P2✓');
+    expect(formatEval(KNOWN - 10, P2)).toBe('P2✓'); // the winner can be behind in cells for now
+  });
+
+  it('maps scores to winning chances, with the side to move ahead at 0', () => {
+    expect(moverChances(0)).toBeGreaterThan(0.2);
+    expect(moverChances(-15)).toBeCloseTo(0, 10);
+    expect(moverChances(300)).toBeGreaterThan(0.99);
+    expect(moverChances(MATE - 3)).toBe(1);
+    expect(moverChances(-(KNOWN + 5))).toBe(-1);
+    expect(p1Chances(40, P2)).toBe(-moverChances(40));
+  });
+
+  it('judges moves by the winning chances they give away', () => {
+    expect(judgeMove(20, 20).kind).toBe(null);
+    expect(judgeMove(20, 20).accuracy).toBeCloseTo(100, 3);
+    // Near even, a few cells matter: the curve is steepest there.
+    expect(judgeMove(20, 15).kind).toBe(null);
+    expect(judgeMove(20, 10).kind).toBe('inaccuracy');
+    expect(judgeMove(20, 0).kind).toBe('mistake');
+    expect(judgeMove(40, 0).kind).toBe('blunder');
+    // Far ahead, the same loss barely changes the outcome.
+    expect(judgeMove(220, 180).kind).toBe(null);
+    expect(judgeMove(MATE - 1, -100)).toMatchObject({ kind: 'blunder', mark: '??' });
+    expect(judgeMove(MATE - 1, -100).accuracy).toBeLessThan(5);
+  });
+});
