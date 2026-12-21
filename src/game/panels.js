@@ -24,10 +24,11 @@ export function renderScores(state, names) {
 
 /**
  * The five color buttons. Options: `locked` (the side to move is not the
- * user), `best` (a move to star), `evalOf(c)` (text to show under a move),
- * `onPick(c)` and `onHover(c or null)`.
+ * user), `best` (a move to star), `gains` (show how many cells each move
+ * captures), `evalOf(c)` (text to show under a move), `onPick(c)` and
+ * `onHover(c or null)`.
  */
-export function renderPicker(el, state, { locked = false, best = null, evalOf = () => null, onPick, onHover }) {
+export function renderPicker(el, state, { locked = false, best = null, gains = true, evalOf = () => null, onPick, onHover }) {
   const legal = legalMoves(state);
   el.replaceChildren();
   el.classList.toggle('locked', locked);
@@ -44,7 +45,7 @@ export function renderPicker(el, state, { locked = false, best = null, evalOf = 
     },
     h('span', { class: 'key' }, `${c + 1}`),
     h('span', { class: 'name' }, col.name),
-    h('span', { class: 'gain' }, holder ? `P${holder}` : ok ? `+${previewGain(state, c)}` : ''),
+    h('span', { class: 'gain' }, holder ? `P${holder}` : ok && gains ? `+${previewGain(state, c)}` : ''),
     shown ? h('span', { class: 'btn-eval' }, shown) : null);
     btn.addEventListener('click', () => onPick(c));
     const on = () => onHover(c);

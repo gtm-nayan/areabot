@@ -209,7 +209,7 @@ function render() {
   renderRemote();
   renderActions();
   renderStatus();
-  renderTags();
+  renderSeats();
   $('colorPicker').hidden = !root;
   if (!root) {
     $('moveList').replaceChildren(h('div', { class: 'tree-empty' }, 'The game starts when your opponent joins.'));
@@ -218,6 +218,7 @@ function render() {
   renderScores(current.state, names());
   renderPicker($('colorPicker'), current.state, {
     locked: !canMove(),
+    gains: false, // no capture counts while playing (the analysis board shows them)
     onPick: pick,
     onHover: (c) => {
       hoverColor = c;
@@ -239,22 +240,13 @@ const flipped = () => mySeat() === P2;
 
 const draw = () => view.draw(root && { state: current.state, hover: canMove() ? hoverColor : null, flip: flipped() });
 
-/** The labels at the board's edges, beside each player's corner: you at the bottom. */
-function renderTags() {
-  const nm = names();
+/** Each player's score box beside their corner: the bottom player's (yours) below the board. */
+function renderSeats() {
   const bottom = flipped() ? P2 : P1;
-  for (const [slot, p] of [['bottom', bottom], ['top', opponent(bottom)]]) {
-    const tag = $(`${slot}Tag`);
-    tag.hidden = !root;
-    if (!root) continue;
-    const { state } = current;
-    $(`${slot}TagName`).textContent = nm[p];
-    $(`${slot}TagSwatch`).style.background = COLORS[state.active[p]].hex;
-    tag.title = `${nm[p]}: Player ${p === P1 ? 1 : 2}`;
-    tag.classList.toggle('you', nm[p] === 'You');
-    tag.classList.toggle('to-move', !state.result && state.toMove === p);
-  }
-  // The scoreboard says where each corner is on screen.
+  const [below, above] = bottom === P1 ? [$('p1Card'), $('p2Card')] : [$('p2Card'), $('p1Card')];
+  $('boardRow').before(above);
+  $('boardRow').after(below);
+  below.hidden = above.hidden = !root; // online, nobody has a seat until the board is agreed
   $('p1Corner').textContent = bottom === P1 ? 'bottom-left' : 'top-right';
   $('p2Corner').textContent = bottom === P2 ? 'bottom-left' : 'top-right';
 }

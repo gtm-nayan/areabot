@@ -15,55 +15,46 @@
         <div class="subtitle" id="modeLabel"></div>
       </header>
 
-      <div class="scoreboard">
-        <div class="panel player-card" id="p1Card">
-          <div class="player-header">
-            <span class="marker marker-p1"></span>
-            <span class="player-name" id="p1Name">Player 1</span>
-            <span class="player-corner" id="p1Corner">bottom-left</span>
-            <span class="color-swatch" id="p1Swatch"></span>
-          </div>
-          <div class="progress-bar-bg">
-            <div class="progress-bar-fill" id="p1Progress"></div>
-            <div class="progress-target"></div>
-          </div>
-          <div class="stat-text">
-            <span id="p1Territory">0 cells</span>
-            <span id="p1Percent">0.0%</span>
-          </div>
-        </div>
-
-        <div class="panel player-card" id="p2Card">
-          <div class="player-header">
-            <span class="marker marker-p2"></span>
-            <span class="player-name" id="p2Name">Player 2</span>
-            <span class="player-corner" id="p2Corner">top-right</span>
-            <span class="color-swatch" id="p2Swatch"></span>
-          </div>
-          <div class="progress-bar-bg">
-            <div class="progress-bar-fill" id="p2Progress"></div>
-            <div class="progress-target"></div>
-          </div>
-          <div class="stat-text">
-            <span id="p2Territory">0 cells</span>
-            <span id="p2Percent">0.0%</span>
-          </div>
-        </div>
-      </div>
-
       <div class="game-play-area">
         <div class="game-board-column">
-          <!-- Who plays from which corner. The board turns so that yours is at the bottom. -->
-          <div class="board-tag tag-top" id="topTag" hidden>
-            <span class="tag-swatch" id="topTagSwatch"></span><span id="topTagName"></span>
+          <!-- Each player's score sits by their corner: the board turns so that
+               yours is at the bottom, and play.js puts your box below it. -->
+          <div class="panel player-card board-card" id="p2Card" hidden>
+            <div class="player-header">
+              <span class="marker marker-p2"></span>
+              <span class="player-name" id="p2Name">Player 2</span>
+              <span class="player-corner" id="p2Corner">top-right</span>
+              <span class="color-swatch" id="p2Swatch"></span>
+            </div>
+            <div class="progress-bar-bg">
+              <div class="progress-bar-fill" id="p2Progress"></div>
+              <div class="progress-target"></div>
+            </div>
+            <div class="stat-text">
+              <span id="p2Territory">0 cells</span>
+              <span id="p2Percent">0.0%</span>
+            </div>
           </div>
-          <div class="board-row">
+          <div class="board-row" id="boardRow">
             <div class="panel canvas-container">
               <canvas id="boardCanvas"></canvas>
             </div>
           </div>
-          <div class="board-tag tag-bottom" id="bottomTag" hidden>
-            <span class="tag-swatch" id="bottomTagSwatch"></span><span id="bottomTagName"></span>
+          <div class="panel player-card board-card" id="p1Card" hidden>
+            <div class="player-header">
+              <span class="marker marker-p1"></span>
+              <span class="player-name" id="p1Name">Player 1</span>
+              <span class="player-corner" id="p1Corner">bottom-left</span>
+              <span class="color-swatch" id="p1Swatch"></span>
+            </div>
+            <div class="progress-bar-bg">
+              <div class="progress-bar-fill" id="p1Progress"></div>
+              <div class="progress-target"></div>
+            </div>
+            <div class="stat-text">
+              <span id="p1Territory">0 cells</span>
+              <span id="p1Percent">0.0%</span>
+            </div>
           </div>
           <div class="status-banner" id="statusBanner"></div>
           <div class="panel color-picker-bar" id="colorPicker"></div>
