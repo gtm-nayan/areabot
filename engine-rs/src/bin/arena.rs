@@ -127,7 +127,8 @@ fn json_field<'a>(text: &'a str, key: &str) -> Option<&'a str> {
 }
 
 fn main() {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    // A bare "--" (pnpm passes it through from `pnpm arena -- …`) separates nothing here.
+    let args: Vec<String> = std::env::args().skip(1).filter(|a| a != "--").collect();
     let flag = |name: &str| args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).cloned();
     let num = |name: &str, def: f64| flag(name).map_or(def, |v| v.parse().unwrap_or_else(|_| panic!("{name}: number")));
     let names: Vec<&String> =

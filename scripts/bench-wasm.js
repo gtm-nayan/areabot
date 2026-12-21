@@ -14,7 +14,7 @@ import { COLORS, CELLS, gridFromString } from '../src/engine/board.js';
 import { createEngine } from '../src/engine/spawn-node.js';
 import { describeScore } from '../src/engine/score.js';
 
-const args = process.argv.slice(2);
+const args = process.argv.slice(2).filter((a) => a !== '--'); // pnpm passes a bare "--" through
 const flag = (name) => { const i = args.indexOf(name); return i >= 0 ? args[i + 1] : undefined; };
 const file = args[0] && !args[0].startsWith('--') ? args[0] : 'test-cases/bench-positions.txt';
 const timeMs = flag('--time') !== undefined ? Number(flag('--time')) : null;

@@ -6,7 +6,7 @@ __pycache__
 
 # Rust build output (engine-rs)
 engine-rs/target
-# Built from engine-rs by scripts/build-wasm.sh (npm run build:wasm)
+# Built from engine-rs by scripts/build-wasm.sh (pnpm build:wasm)
 src/engine/*.wasm
 
 # Claude Code: personal settings (.claude/launch.json is shared)

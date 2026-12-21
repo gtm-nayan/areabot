@@ -1,5 +1,5 @@
 // The engine as the app runs it: the Rust engine compiled to WebAssembly
-// (npm run build:wasm), driven through wasm-engine.js, with helper threads
+// (pnpm build:wasm), driven through wasm-engine.js, with helper threads
 // in worker_threads. The search itself is tested in Rust (cargo test).
 
 import { describe, it, expect } from 'vitest';

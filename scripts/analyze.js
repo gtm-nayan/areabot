@@ -1,5 +1,5 @@
 // Run the engine on a position from the command line: the WebAssembly build,
-// as the app runs it (npm run build:wasm first).
+// as the app runs it (pnpm build:wasm first).
 //
 //   node scripts/analyze.js [record.json] [--ply N] [--time MS] [--depth D] [--first 1|2] [--seed S] [--threads T]
 //

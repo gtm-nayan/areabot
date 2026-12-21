@@ -5,11 +5,11 @@ A two-player territorial **Flood-It / area-capture** game on a colored grid, wit
 ## Running
 
 ```bash
-npm install
-npm run dev
+pnpm install
+pnpm dev
 ```
 
-The AI is written in Rust (`engine-rs/`) and runs in the browser as WebAssembly. `npm run dev`, `npm run build` and `npm test` first build it with `npm run build:wasm` (`scripts/build-wasm.sh`). That needs Rust's `nightly-2026-01-01` toolchain with its `rust-src` component: stable Rust has no multi-threaded WebAssembly standard library (`AREABOT_WASM_TOOLCHAIN` picks another nightly). The AI searches on up to 4 threads when the page is cross-origin isolated; the dev and preview servers send the two headers (`vite.config.js`), and any other host must send them too. Without them it runs single-threaded.
+The project uses pnpm (pinned in `package.json`'s `packageManager`). The AI is written in Rust (`engine-rs/`) and runs in the browser as WebAssembly. `pnpm dev`, `pnpm build` and `pnpm test` first build it with `pnpm build:wasm` (`scripts/build-wasm.sh`). That needs Rust's `nightly-2026-01-01` toolchain with its `rust-src` component: stable Rust has no multi-threaded WebAssembly standard library (`AREABOT_WASM_TOOLCHAIN` picks another nightly). The AI searches on up to 4 threads when the page is cross-origin isolated; the dev and preview servers send the two headers (`vite.config.js`), and any other host must send them too. Without them it runs single-threaded.
 
 ## Game Rules
 
@@ -274,7 +274,7 @@ With `--features profile`, `--stats` also prints evaluation search counts (layer
 
 ```bash
 cargo run --release --manifest-path engine-rs/Cargo.toml --bin bench -- test-cases/bench-positions.txt --depth 12 --threads 4
-npm run arena -- threads=4 - --board test-cases/close-p2-first.json --pairs 160 --time 100
+pnpm arena threads=4 - --board test-cases/close-p2-first.json --pairs 160 --time 100
 ```
 
 Given a full minute (`--time 60000 --all-time`), the Rust engine reaches these depths (full turns):
@@ -287,7 +287,7 @@ Given a full minute (`--time 60000 --all-time`), the Rust engine reaches these d
 
 A minute is about 100–190 million positions, far more than the 1-million-entry table holds. A bigger table gained two depths on the opening, though not in the middle game.
 
-The Rust arena (`engine-rs/src/bin/arena.rs`, `npm run arena`) plays two option sets against each other, 8 games at a time, each opening twice with sides swapped, and reports net margin per pair ± SE. 160 pairs at 100 ms take 2 minutes. On the close board one more round of depth is worth +11 to +16 cells per pair at depths 8–11 (z = 3.1–4.7, 80 pairs each), so changes that buy depth without losing accuracy show up.
+The Rust arena (`engine-rs/src/bin/arena.rs`, `pnpm arena`) plays two option sets against each other, 8 games at a time, each opening twice with sides swapped, and reports net margin per pair ± SE. 160 pairs at 100 ms take 2 minutes. On the close board one more round of depth is worth +11 to +16 cells per pair at depths 8–11 (z = 3.1–4.7, 80 pairs each), so changes that buy depth without losing accuracy show up.
 
 #### WebAssembly (what the app runs)
 
@@ -295,7 +295,7 @@ The Rust arena (`engine-rs/src/bin/arena.rs`, `npm run arena`) plays two option 
 
 - **Threads are workers.** Rust can't start threads in WebAssembly, so JS starts the helper workers (`helper-*.js`). Each runs its own instance of the module over the one shared memory, with its own stack and thread-local storage carved out of it. They share the transposition table and stop flag exactly as native threads do.
 - **The clock comes from the host.** Rust's standard clock doesn't exist in WebAssembly, so search deadlines use `performance.now()`.
-- **Same search as native.** At fixed depth the WebAssembly build visits exactly the same positions and returns the same move and score as the native engine. Checked on the 16 bench positions at depths 8 and 12 for both builds; `npm test` checks the two builds against each other.
+- **Same search as native.** At fixed depth the WebAssembly build visits exactly the same positions and returns the same move and score as the native engine. Checked on the 16 bench positions at depths 8 and 12 for both builds; `pnpm test` checks the two builds against each other.
 
 | The 16 bench positions | WebAssembly | Native | Old JS engine |
 |---|---|---|---|
@@ -311,11 +311,11 @@ On 4 threads the app's AI reached depth 19–21 within its 1 s in the opening. M
 The engine is tested from the command line: the native Rust tools for speed and matches, and the WebAssembly build for what the app runs.
 
 ```bash
-npm test                                  # JS tests (rules, WebAssembly engine) and cargo test
-npm run arena -- probcut=0 - --board test-cases/close-p2-first.json --pairs 160 --time 100   # engine vs engine (native)
+pnpm test                                 # JS tests (rules, WebAssembly engine, analysis board) and cargo test
+pnpm arena probcut=0 - --board test-cases/close-p2-first.json --pairs 160 --time 100   # engine vs engine (native)
 node scripts/analyze.js test-cases/close-off.json --ply 20 --time 1000   # search one position (WebAssembly)
-npm run bench -- --depth 12 --threads 4   # WebAssembly benchmark on the bench positions
-# Native benchmark, same output format as npm run bench, so the two can be diffed
+pnpm bench --depth 12 --threads 4         # WebAssembly benchmark on the bench positions
+# Native benchmark, same output format as pnpm bench, so the two can be diffed
 cargo run --release --manifest-path engine-rs/Cargo.toml --bin bench -- test-cases/bench-positions.txt --depth 8
 # Native, timed, printing each depth: a game record or the bench positions (--pos K for one)
 cargo run --release --manifest-path engine-rs/Cargo.toml --bin bench -- test-cases/close-p2-first.json --time 60000 --all-time
@@ -335,7 +335,7 @@ A random board can favor one corner, so the arena plays every board twice with t
 The table was measured with the JS arena. The same test with the Rust arena:
 
 ```bash
-npm run arena -- depth=5 depth=4 --board test-cases/close-p2-first.json --pairs 40
+pnpm arena depth=5 depth=4 --board test-cases/close-p2-first.json --pairs 40
 ```
 
 It is still one board, so confirm a change that helps there on random boards before keeping it.
@@ -355,6 +355,6 @@ It is still one board, so confirm a change that helps there on random boards bef
 - `src/game/tree.js` — the move tree (main line and variations) and game records
 - `src/game/main.js`, `src/game/style.css` — UI, game loop and analysis board
 - `scripts/analyze.js` — run the engine on one position from the command line
-- `scripts/bench-wasm.js` — WebAssembly benchmark (`npm run bench`), same output as the native one
+- `scripts/bench-wasm.js` — WebAssembly benchmark (`pnpm bench`), same output as the native one
 - `test-cases/` — game records, the 16 bench positions and 160 random boards for the arena
 - `index.html` — main app entry point
