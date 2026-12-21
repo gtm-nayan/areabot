@@ -89,13 +89,15 @@ The only draw is a **540–540 split** when all 1,080 cells are owned and neithe
 
 ### Pages and play modes
 
-The app has three pages:
+The app has three pages, in a light theme after Lichess's (warm gray page, white boxes, blue for actions; `src/game/style.css`):
 
-- **Home** (`index.html`): pick a mode.
-  - **Play the computer.** Choose your side (or either at random), how long the computer thinks per move, and the board type.
-  - **Two players, one screen.**
-  - **Play a friend online.** "Create a game" opens a game with a new room code and a link to send; the friend opens the link, or pastes it or the code into "Join".
-- **Game** (`play.html`): the board, the scores and the move list. The settings travel in the URL (`?mode=ai&side=1&time=1000&board=random`, `?mode=local`, `?mode=remote&room=…`). The color buttons don't say how many cells each move would capture (the analysis board does); hovering one still rings the cells it would take. Your corner is always at the bottom: playing as Player 2 (against the computer or online), the board is turned 180°, so your top-right corner shows bottom-left. Each player's score box (cells, progress to 541, current color) sits beside their corner: yours below the board, your opponent's above. On one screen, and on the analysis board, Player 1 stays at the bottom. You can step back through the moves (◀ ▶, arrow keys, or click a move). Against the computer or on one screen, **Undo** (Ctrl+Z) takes back the last move (against the computer, back to your last turn), and playing a different move from an earlier position replaces what followed. **Analyze ↗** opens the game on the analysis board in a new tab (online, once the game is over).
+- **Home** (`index.html`): the name in cells of the game's colors, flooding in from the bottom-left (click it to flood again), then one-click tiles to start, after Lichess's quick-pairing grid:
+  - **Easy / Normal / Hard** against the computer. The levels cap how far ahead it looks: 1 full turn, 3 full turns, or as deep as 1 s allows (19–21 turns on 4 threads). In the Rust arena, depth 3 beat depth 1 on 38 of 40 board pairs (+114 cells a pair), and a full 1 s search beat depth 3 on 29 of 40 (+48).
+  - **Friend** opens an online game with a new room code and a link to send; the friend opens the link, or pastes it or the code into "Join".
+  - **Same screen** for two players on one device, and **Analysis** for the analysis board.
+  - **Options** (your side, the board type) apply to every tile and are remembered in `localStorage`.
+  - **How to play**: three small animated boards: the ringed cells a color would take, one territory flooding turn after turn, and two territories racing to half.
+- **Game** (`play.html`): the board, the scores and the move list. The settings travel in the URL (`?mode=ai&level=normal&side=1&board=random`, `?mode=local`, `?mode=remote&room=…`; `?time=` instead of `level` gives the full-depth engine that many milliseconds a move). The color buttons don't say how many cells each move would capture (the analysis board does); hovering one still rings the cells it would take. Your corner is always at the bottom: playing as Player 2 (against the computer or online), the board is turned 180°, so your top-right corner shows bottom-left. Each player's score box (cells, progress to 541, current color) sits beside their corner: yours below the board, your opponent's above. On one screen, and on the analysis board, Player 1 stays at the bottom. You can step back through the moves (◀ ▶, arrow keys, or click a move). Against the computer or on one screen, **Undo** (Ctrl+Z) takes back the last move (against the computer, back to your last turn), and playing a different move from an earlier position replaces what followed. **Analyze ↗** opens the game on the analysis board in a new tab (online, once the game is over).
 - **Analysis board** (`analysis.html`): see below. The game's main line is kept in the URL fragment (`#first=…&moves=…&grid=…`), so a reload or a shared link opens the same game.
 
 ### Online play

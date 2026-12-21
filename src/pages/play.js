@@ -27,7 +27,16 @@ const atEnd = () => current === last();
 const side = params.get('side');
 const fixedSide = side === '2' ? P2 : side === '1' ? P1 : null; // null: at random, each game
 let human = fixedSide ?? P1;
-const thinkTime = Math.min(10000, Math.max(100, Number(params.get('time')) || 1000));
+// Difficulty: a cap on how many full turns ahead the computer looks. Hard
+// searches as deep as its time allows; ?time= alone (older links) does too.
+const LEVELS = {
+  easy: { name: 'Easy', maxDepth: 1, timeMs: 500 },
+  normal: { name: 'Normal', maxDepth: 3, timeMs: 1000 },
+  hard: { name: 'Hard', maxDepth: 63, timeMs: 1000 },
+};
+const level = LEVELS[params.get('level')] ?? null;
+const thinkTime = level?.timeMs ?? Math.min(10000, Math.max(100, Number(params.get('time')) || 1000));
+const maxDepth = level?.maxDepth ?? 63;
 const engine = mode === 'ai' ? createEngine() : null;
 let ai = null; // { depth } while the computer thinks
 let aiJob = 0;
@@ -114,7 +123,7 @@ function maybeComputerMove() {
   const job = ++aiJob;
   const started = performance.now();
   ai = { depth: 0 };
-  engine.search(searchRequest(node.state, { timeMs: thinkTime }), (info) => {
+  engine.search(searchRequest(node.state, { timeMs: thinkTime, maxDepth }), (info) => {
     if (job !== aiJob) return;
     ai.depth = info.depth;
     renderStatus();
@@ -356,7 +365,7 @@ function renderRemote() {
 // ---------- wiring ----------
 
 $('modeLabel').textContent = {
-  ai: `Against the computer · ${thinkTime / 1000} s a move`,
+  ai: `Against the computer · ${level ? level.name : `${thinkTime / 1000} s a move`}`,
   local: 'Two players, one screen',
   remote: `Online game · room ${room}`,
 }[mode];

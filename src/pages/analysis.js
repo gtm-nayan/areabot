@@ -15,7 +15,7 @@ import {
 } from '../game/tree.js';
 
 const NAMES = { [P1]: 'Player 1', [P2]: 'Player 2' };
-const JUDGEMENT_COLOR = { inaccuracy: '#56b4e9', mistake: '#e69f00', blunder: '#df5353' };
+const JUDGEMENT_COLOR = { inaccuracy: '#167bb6', mistake: '#b37a00', blunder: '#d62929' }; // as in style.css
 
 // ---------- state ----------
 

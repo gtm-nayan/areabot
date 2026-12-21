@@ -10,90 +10,97 @@
   </head>
   <body>
     <div class="container home">
-      <header>
+      <section class="home-hero">
         <h1>Areabot</h1>
-        <div class="subtitle">40 × 27 board · 1,080 cells · first to 541 wins</div>
-      </header>
+        <!-- The name in cells of the game's colors, flooding in from the bottom-left (home.js). -->
+        <canvas class="pixel-logo" id="logo" role="img" aria-label="Areabot" title="Click to flood again"></canvas>
+        <p class="tagline">Flood the board from your corner. <span class="dim">First to 541 of the 1,080 cells wins.</span></p>
+      </section>
 
-      <p class="intro">
-        You start in a corner. Each turn, pick a color: your territory takes it on and captures every
-        touching cell of that color. The first to own more than half the board wins.
-      </p>
+      <section class="play-area" aria-label="Play">
+        <div class="tile-grid">
+          <a class="tile" data-mode="ai" data-level="easy" href="play.html?mode=ai&amp;level=easy">
+            <span class="tile-dots"><span class="on" style="--c: #1ef02d"></span><span></span><span></span></span>
+            <span class="tile-title">Easy</span>
+            <span class="tile-sub">Computer</span>
+          </a>
+          <a class="tile" data-mode="ai" data-level="normal" href="play.html?mode=ai&amp;level=normal">
+            <span class="tile-dots"><span class="on" style="--c: #ecec01"></span><span class="on" style="--c: #ecec01"></span><span></span></span>
+            <span class="tile-title">Normal</span>
+            <span class="tile-sub">Computer</span>
+          </a>
+          <a class="tile" data-mode="ai" data-level="hard" href="play.html?mode=ai&amp;level=hard">
+            <span class="tile-dots"><span class="on" style="--c: #ff1e1e"></span><span class="on" style="--c: #ff1e1e"></span><span class="on" style="--c: #ff1e1e"></span></span>
+            <span class="tile-title">Hard</span>
+            <span class="tile-sub">Computer</span>
+          </a>
+          <button class="tile" id="onlineTile" type="button">
+            <span class="tile-title">Friend</span>
+            <span class="tile-sub">Online · send a link</span>
+          </button>
+          <a class="tile" data-mode="local" href="play.html?mode=local">
+            <span class="tile-title">Same screen</span>
+            <span class="tile-sub">Two players</span>
+          </a>
+          <a class="tile" href="analysis.html">
+            <span class="tile-title">Analysis</span>
+            <span class="tile-sub">Explore with the engine</span>
+          </a>
+        </div>
 
-      <div class="mode-grid">
-        <form class="panel mode-card" action="play.html" method="get">
-          <input type="hidden" name="mode" value="ai" />
-          <h2>Play the computer</h2>
-          <label class="field">
-            <span>You play</span>
-            <select name="side">
-              <option value="1">Player 1</option>
-              <option value="2">Player 2</option>
-              <option value="random">Either, at random</option>
-            </select>
-          </label>
-          <label class="field">
-            <span>Computer thinks</span>
-            <select name="time">
-              <option value="250">0.25 s a move</option>
-              <option value="500">0.5 s a move</option>
-              <option value="1000" selected>1 s a move</option>
-              <option value="2000">2 s a move</option>
-              <option value="5000">5 s a move</option>
-            </select>
-          </label>
-          <label class="field">
-            <span>Board</span>
-            <select name="board">
-              <option value="random">Random</option>
-              <option value="half-rotate">Half + Rotate 180°</option>
-            </select>
-          </label>
-          <button class="btn-primary" type="submit">Play</button>
-        </form>
-
-        <form class="panel mode-card" action="play.html" method="get">
-          <input type="hidden" name="mode" value="local" />
-          <h2>Two players, one screen</h2>
-          <p class="card-note">Take turns on the same device.</p>
-          <label class="field">
-            <span>Board</span>
-            <select name="board">
-              <option value="random">Random</option>
-              <option value="half-rotate">Half + Rotate 180°</option>
-            </select>
-          </label>
-          <button class="btn-primary" type="submit">Play</button>
-        </form>
-
-        <div class="panel mode-card">
-          <h2>Play a friend online</h2>
-          <form class="card-part" id="createForm">
-            <p class="card-note">Start a game and send your friend the link.</p>
-            <label class="field">
-              <span>Board</span>
-              <select name="board">
-                <option value="random">Random</option>
-                <option value="half-rotate">Half + Rotate 180°</option>
-              </select>
-            </label>
-            <button class="btn-primary" type="submit">Create a game</button>
-          </form>
-          <form class="card-part join" id="joinForm">
-            <label class="field stacked">
-              <span>Got a link or a room code?</span>
-              <input name="invite" type="text" placeholder="Paste it here" autocomplete="off" spellcheck="false" />
-            </label>
+        <div class="play-bar">
+          <button class="options-toggle" id="optionsToggle" type="button" aria-expanded="false" aria-controls="optionsPanel">
+            ⚙ Options · <span class="options-summary" id="optionsSummary"></span>
+          </button>
+          <form class="join-form" id="joinForm">
+            <input name="invite" type="text" placeholder="Paste an invite link or code" aria-label="Invite link or room code" autocomplete="off" spellcheck="false" />
             <button class="btn-secondary" type="submit">Join</button>
-            <div class="form-msg" id="joinMsg" role="alert"></div>
           </form>
         </div>
-      </div>
+        <div class="form-msg" id="joinMsg" role="alert"></div>
 
-      <a class="panel analysis-link" href="analysis.html">
-        <strong>Analysis board</strong>
-        <span>Explore positions with the engine, review a game, or load a game record.</span>
-      </a>
+        <div class="panel options-panel" id="optionsPanel" hidden>
+          <div class="option">
+            <span>You play</span>
+            <div class="segmented" data-option="side" role="group" aria-label="You play">
+              <button type="button" data-value="random">Either</button>
+              <button type="button" data-value="1">Player 1</button>
+              <button type="button" data-value="2">Player 2</button>
+            </div>
+          </div>
+          <div class="option">
+            <span>Board</span>
+            <div class="segmented" data-option="board" role="group" aria-label="Board">
+              <button type="button" data-value="random">Random</button>
+              <button type="button" data-value="half-rotate">Half + rotate 180°</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="how">
+        <h2>How to play</h2>
+        <div class="steps">
+          <div class="panel step">
+            <div class="step-head"><span class="step-num">1</span><h3>Pick a color</h3></div>
+            <canvas id="step1"></canvas>
+            <div class="step-picks" id="step1Picks"></div>
+            <p>You start in a corner. Each turn, pick one of the three colors neither player has right now. The ringed cells are what it would take.</p>
+          </div>
+          <div class="panel step">
+            <div class="step-head"><span class="step-num">2</span><h3>Flood</h3></div>
+            <canvas id="step2"></canvas>
+            <div class="step-score" id="step2Score"></div>
+            <p>Your territory turns that color and takes every touching cell of it, and every cell of it those touch, all in one go.</p>
+          </div>
+          <div class="panel step">
+            <div class="step-head"><span class="step-num">3</span><h3>Own more than half</h3></div>
+            <canvas id="step3"></canvas>
+            <div class="step-score" id="step3Score"></div>
+            <p>Your opponent floods from the far corner. Whoever owns more than half the board first wins: 541 of the 1,080 cells.</p>
+          </div>
+        </div>
+      </section>
     </div>
 
     <script type="module" src="/src/pages/home.js"></script>
