@@ -173,7 +173,7 @@ button:disabled { cursor: default; }
   background: #262421;
   border-color: #262421;
 }
-#boardCanvas { width: 100%; display: block; }
+.canvas-container > canvas { width: 100%; display: block; }
 .preview-badge {
   position: absolute;
   top: 14px;
@@ -669,7 +669,9 @@ a.act-btn { text-decoration: none; display: inline-flex; align-items: center; }
 /* ---------- home page ---------- */
 .home { max-width: 960px; gap: 22px; }
 .home-hero { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 18px 0 4px; text-align: center; }
-.pixel-logo { display: block; width: min(100%, 454px); height: auto; cursor: pointer; }
+.pixel-logo { --unlit: #36332f; width: min(100%, 454px); border-radius: 10px; background: #262421; cursor: pointer; }
+.pixel-logo rect { animation: light 1ms backwards; }
+@keyframes light { from { fill: var(--unlit); } }
 .home-hero h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 .tagline { margin: 0; font-size: 17px; color: var(--text); }
 .tagline .dim { font-size: 14px; }

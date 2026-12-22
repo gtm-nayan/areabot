@@ -1,0 +1,302 @@
+// A game between two browsers, with no server to referee it. The two sides
+// agree on a random seed that neither chose alone: each commits to a random
+// number (sends its hash), and reveals it only once the other side has
+// committed or revealed. The seed decides the board, who plays which corner
+// and who moves first, and each side checks every move the other sends.
+//
+// No DOM and no networking: the caller passes `send` and feeds in what
+// arrives (room.ts does it over Nostr relays). Messages must arrive in order.
+
+import {
+  P1, P2, opponent, generateGrid, createGame, applyMove, legalMoves,
+  type BoardInit, type Color, type GameState, type Player,
+} from '../engine/board.ts';
+import { boardParam } from './links.ts';
+
+export type MatchMessage =
+  | { t: 'commit'; commit: string; board: BoardInit | null }
+  | { t: 'reveal'; number: string; board: BoardInit | null }
+  | { t: 'move'; ply: number; c: Color }
+  | { t: 'sync'; a: string; b: string; board: BoardInit; moves: Color[] }
+  | { t: 'rematch' };
+
+/** What arrives claims to be a MatchMessage, but the other side could send anything. */
+type Untrusted = Record<string, unknown> | null | undefined;
+
+/** Enough to resume a game: the two revealed numbers, the board type and the moves. */
+export interface SavedMatch {
+  mine: string;
+  theirs: string;
+  board: BoardInit;
+  moves: Color[];
+}
+
+interface Derived {
+  seat: Player;
+  first: Player;
+  grid: Uint8Array;
+}
+
+export type RemoteGame = SavedMatch & Derived;
+
+const hex = (bytes: Uint8Array) => Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+const sha256 = async (text: string) => hex(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))));
+const randomNumber = () => hex(crypto.getRandomValues(new Uint8Array(16)));
+const gameId = (a: string, b: string) => [a, b].sort().join(':');
+
+/** sfc32: a small seeded generator of floats in [0, 1). */
+function sfc32(a: number, b: number, c: number, d: number): () => number {
+  return () => {
+    a |= 0; b |= 0; c |= 0; d |= 0;
+    const t = (((a + b) | 0) + d) | 0;
+    d = (d + 1) | 0;
+    a = b ^ (b >>> 9);
+    b = (c + (c << 3)) | 0;
+    c = (c << 21) | (c >>> 11);
+    c = (c + t) | 0;
+    return (t >>> 0) / 4294967296;
+  };
+}
+
+/** The game the two revealed numbers stand for, seen by the side that chose `mine`. */
+export async function deriveGame(mine: string, theirs: string, board: BoardInit): Promise<Derived> {
+  const [lo] = [mine, theirs].sort();
+  const seed = await sha256(`areabot:${gameId(mine, theirs)}`);
+  const word = (k: number) =>parseInt(seed.slice(k * 8, k * 8 + 8), 16);
+  const loSeat = word(0) & 1 ? P2 : P1;
+  return {
+    seat: mine === lo ? loSeat : opponent(loSeat),
+    first: word(0) & 2 ? P2 : P1,
+    grid: generateGrid(board, sfc32(word(1), word(2), word(3), word(4))),
+  };
+}
+
+/** A game and its position after `moves`; throws on an illegal move. */
+async function build(mine: string, theirs: string, board: unknown, moves: Color[]): Promise<{ game: RemoteGame; state: GameState }> {
+  const type = boardParam(board) ?? 'random';
+  const derived = await deriveGame(mine, theirs, type);
+  const state = createGame(derived.grid, derived.first);
+  for (const m of moves) {
+    if (state.result || !legalMoves(state).includes(m)) throw new Error('The game record has an illegal move.');
+    applyMove(state, m);
+  }
+  return { game: { mine, theirs, board: type, ...derived, moves: [...moves] }, state };
+}
+
+export interface MatchOptions {
+  /** Delivers to the other side. */
+  send: (msg: MatchMessage) => void;
+  /** Called whenever something changes. */
+  onChange?: () => void;
+  /** The board type this side asks for. */
+  board?: BoardInit | null;
+  /** What save() returned, to resume after a reload. */
+  saved?: SavedMatch | null;
+}
+
+export class RemoteMatch {
+  connected = false;
+  game: RemoteGame | null = null;
+  state: GameState | null = null; // the position after game.moves
+  rematch = { mine: false, theirs: false };
+  error: string | null = null;
+  private readonly send: (msg: MatchMessage) => void;
+  private readonly onChange: () => void;
+  private readonly board: BoardInit | null;
+  private seed: { number: string; commit: string; revealed: boolean } | null = null; // this side's, while agreeing on one
+  private theirs: { commit: string; board: BoardInit | null } | null = null; // the other side's commitment
+  private queue: Promise<unknown> = Promise.resolve();
+
+  constructor({ send, onChange = () => {}, board = null, saved = null }: MatchOptions) {
+    this.send = send;
+    this.onChange = onChange;
+    this.board = boardParam(board);
+    if (saved) this.enqueue(async () => this.take(await build(saved.mine, saved.theirs, saved.board, saved.moves)));
+  }
+
+  /** Events are handled one at a time, in order. */
+  private enqueue(fn: () => unknown): Promise<unknown> {
+    this.queue = this.queue.then(fn).catch((e) => {
+      this.error = e.message;
+      this.onChange();
+    });
+    return this.queue;
+  }
+
+  get myTurn(): boolean {
+    return !!this.state && !this.state.result && this.state.toMove === this.game?.seat;
+  }
+
+  /** Enough to resume the game after a reload. */
+  save(): SavedMatch | null {
+    const g = this.game;
+    return g && { mine: g.mine, theirs: g.theirs, board: g.board, moves: g.moves };
+  }
+
+  peerJoined(): Promise<unknown> {
+    this.connected = true;
+    this.onChange();
+    return this.enqueue(async () => {
+      if (this.game) return this.sendSync();
+      // A number already shown to someone is spent; an unrevealed one can be offered again.
+      if (this.seed?.revealed) this.seed = null;
+      this.theirs = null;
+      if (this.seed) this.send({ t: 'commit', commit: this.seed.commit, board: this.board });
+      else await this.commit();
+      return undefined;
+    });
+  }
+
+  peerLeft(): Promise<unknown> {
+    this.connected = false;
+    this.onChange();
+    return this.enqueue(() => {
+      this.seed = null;
+      this.theirs = null;
+      this.rematch = { mine: false, theirs: false };
+      this.onChange();
+    });
+  }
+
+  receive(msg: unknown): Promise<unknown> {
+    return this.enqueue(() => this.handle(msg as Untrusted));
+  }
+
+  /** This side's move; false if it isn't this side's turn or the move is illegal. */
+  play(color: Color): boolean {
+    if (!this.game || !this.state || !this.myTurn || !legalMoves(this.state).includes(color)) return false;
+    this.send({ t: 'move', ply: this.game.moves.length, c: color });
+    this.push(color);
+    return true;
+  }
+
+  /** After a game: a new one starts once both sides have asked. */
+  requestRematch(): void {
+    if (!this.state?.result || this.rematch.mine) return;
+    this.rematch.mine = true;
+    this.send({ t: 'rematch' });
+    this.onChange();
+    if (this.rematch.theirs) this.enqueue(() => this.commit());
+  }
+
+  // ---------- internals ----------
+
+  /** Whether a new seed is being agreed: before the first game, or for a rematch. */
+  private get seeding(): boolean {
+    return !this.game || (!!this.state?.result && this.rematch.mine && this.rematch.theirs);
+  }
+
+  /** Commit to a number, unless there is one already; returns this side's seed. */
+  private async commit() {
+    if (this.seed) return this.seed;
+    const number = randomNumber();
+    const seed = { number, commit: await sha256(number), revealed: false };
+    this.seed = seed;
+    this.send({ t: 'commit', commit: seed.commit, board: this.board });
+    return seed;
+  }
+
+  private reveal(seed: { number: string; revealed: boolean }): void {
+    if (seed.revealed) return;
+    seed.revealed = true;
+    this.send({ t: 'reveal', number: seed.number, board: this.board });
+  }
+
+  private async handle(msg: Untrusted): Promise<void> {
+    switch (msg?.t) {
+      case 'commit':
+        // During a game, a commitment means the other side lost it (a reload): send it back.
+        if (!this.seeding) return this.sendSync();
+        this.theirs = { commit: String(msg.commit), board: boardParam(msg.board) };
+        return this.reveal(await this.commit());
+      case 'reveal': {
+        if (!this.seeding) return undefined;
+        // Without their commitment, they revealed before seeing anything of
+        // this side's number but its commitment, which binds it: safe to take.
+        const number = String(msg.number);
+        const commit = await sha256(number);
+        if (this.theirs && commit !== this.theirs.commit) {
+          throw new Error("The opponent's random number does not match what it committed to.");
+        }
+        const theirBoard = this.theirs ? this.theirs.board : boardParam(msg.board);
+        const seed = await this.commit();
+        this.reveal(seed);
+        // Both sides order the two board requests the same way.
+        const [a, b] = seed.commit < commit ? [this.board, theirBoard] : [theirBoard, this.board];
+        return this.take(await build(seed.number, number, a ?? b ?? 'random', []));
+      }
+      case 'move': {
+        const { ply } = msg;
+        if (!this.game || !this.state || typeof ply !== 'number' || !Number.isInteger(ply)) return undefined;
+        const have = this.game.moves.length;
+        if (ply < have) return undefined; // a repeat
+        if (ply > have) return this.sendSync(); // missed some: the answer brings them
+        const color = msg.c as Color; // only a legal one passes
+        if (this.state.result || this.state.toMove === this.game.seat || !legalMoves(this.state).includes(color)) {
+          throw new Error('The opponent sent an illegal move.');
+        }
+        return this.push(color);
+      }
+      case 'sync':
+        return this.onSync(msg);
+      case 'rematch':
+        this.rematch.theirs = true;
+        this.onChange();
+        if (this.rematch.mine && this.state?.result) await this.commit();
+        return undefined;
+      default:
+        return undefined;
+    }
+  }
+
+  /** The other side's game: `a` is its number, `b` this side's. */
+  private async onSync(msg: Record<string, unknown>): Promise<void> {
+    const a = String(msg.a);
+    const b = String(msg.b);
+    const theirMoves: Color[] = Array.isArray(msg.moves) ? msg.moves : []; // checked for legality below
+    const g = this.game;
+    if (g && this.state && g.mine === b && g.theirs === a) {
+      const have = g.moves.length;
+      if (theirMoves.length < have) return this.sendSync(); // they are behind
+      if (theirMoves.slice(0, have).some((m, i) => m !== g.moves[i])) throw new Error('The two copies of the game differ.');
+      for (const m of theirMoves.slice(have)) {
+        if (this.state.result || !legalMoves(this.state).includes(m)) throw new Error('The opponent sent an illegal move.');
+        this.push(m);
+      }
+      return undefined;
+    }
+    // Two different games (a reload or a rematch that only one side saw):
+    // both sides pick the same one, a game still being played over a
+    // finished one, and the other side takes it.
+    const other = await build(b, a, msg.board, theirMoves);
+    if (g) {
+      const mineDone = !!this.state?.result;
+      const theirsDone = !!other.state.result;
+      const keepMine = mineDone === theirsDone ? gameId(g.mine, g.theirs) < gameId(a, b) : theirsDone;
+      if (keepMine) return this.sendSync();
+    }
+    return this.take(other);
+  }
+
+  private take({ game, state }: { game: RemoteGame; state: GameState }): void {
+    this.game = game;
+    this.state = state;
+    this.seed = null;
+    this.theirs = null;
+    this.rematch = { mine: false, theirs: false };
+    this.error = null;
+    this.onChange();
+  }
+
+  private push(color: Color): void {
+    if (!this.game || !this.state) return;
+    applyMove(this.state, color);
+    this.game.moves.push(color);
+    this.onChange();
+  }
+
+  private sendSync(): void {
+    const g = this.game;
+    if (g) this.send({ t: 'sync', a: g.mine, b: g.theirs, board: g.board, moves: g.moves });
+  }
+}

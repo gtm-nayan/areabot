@@ -41,7 +41,8 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
-      # pretest builds the WebAssembly engine, then the JS and Rust tests run.
+      # pretest builds the WebAssembly engine, then the type checks and the JS
+      # and Rust tests run. Tests marked flaky are skipped (pnpm test:flaky).
       - name: Test
         run: pnpm test
 

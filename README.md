@@ -9,7 +9,7 @@ pnpm install
 pnpm dev
 ```
 
-The project uses pnpm (pinned in `package.json`'s `packageManager`). The AI is written in Rust (`engine-rs/`) and runs in the browser as WebAssembly. `pnpm dev`, `pnpm build` and `pnpm test` first build it with `pnpm build:wasm` (`scripts/build-wasm.sh`). That needs Rust's `nightly-2026-01-01` toolchain with its `rust-src` component: stable Rust has no multi-threaded WebAssembly standard library (`AREABOT_WASM_TOOLCHAIN` picks another nightly). The AI searches on up to 4 threads when the page is cross-origin isolated. The dev and preview servers send the two headers this needs (`vite.config.js`). Hosts that can't send headers, such as GitHub Pages, get them from a service worker, [coi-serviceworker](https://github.com/gzuidhof/coi-serviceworker) (`public/coi-serviceworker.js`, MIT). Without either, the AI runs single-threaded.
+The project uses pnpm (pinned in `package.json`'s `packageManager`). The AI is written in Rust (`engine-rs/`) and runs in the browser as WebAssembly. `pnpm dev`, `pnpm build` and `pnpm test` first build it with `pnpm build:wasm` (`scripts/build-wasm.sh`). That needs Rust's `nightly-2026-01-01` toolchain with its `rust-src` component: stable Rust has no multi-threaded WebAssembly standard library (`AREABOT_WASM_TOOLCHAIN` picks another nightly). The AI searches on up to 4 threads when the page is cross-origin isolated. The dev and preview servers send the two headers this needs (`vite.config.ts`). Hosts that can't send headers, such as GitHub Pages, get them from a service worker, [coi-serviceworker](https://github.com/gzuidhof/coi-serviceworker) (`public/coi-serviceworker.js`, MIT). Without either, the AI runs single-threaded.
 
 ### Deploying
 
@@ -103,16 +103,16 @@ The app has three pages, in a light theme after Lichess's (warm gray page, white
 
 ### Online play
 
-Online games need no server of ours and no account: the two browsers exchange messages through public [Nostr](https://nostr.com/) relays (`src/game/channel.js`, with `room.js` for a game and `lobby.js` for matchmaking on top).
+Online games need no server of ours and no account: the two browsers exchange messages through public [Nostr](https://nostr.com/) relays (`src/game/channel.ts`, with `room.ts` for a game and `lobby.ts` for matchmaking on top).
 
-- **How.** Each browser publishes its messages as Nostr events to six public relays and subscribes to the other's there. The events are ephemeral (kinds 20000–29999), so relays pass them on without storing them. A hash of the room code names the room, and the room code keys AES-GCM encryption, so relays see only scrambled data. Each event is signed (Schnorr over secp256k1, `@noble/secp256k1`) with a key made for that page load, as Nostr requires.
-- **Reliable delivery.** Relays can drop, repeat or reorder events, and every message goes to all six. So each side numbers its messages, resends them until the other side acknowledges them, and delivers what it receives in order and exactly once. A heartbeat every 4 s shows whether the other side is there (after 15 s of silence it counts as away); a reload is a new session, which the other side treats as its opponent leaving and coming back.
+- **How.** Each browser publishes its messages as Nostr events to six public relays and subscribes to the other's there. The events are ephemeral (kinds 20000–29999), which relays pass on and don't keep (though most replay the last few seconds' to whoever subscribes). A hash of the room code names the room, and the room code keys AES-GCM encryption, so relays see only scrambled data. Each event is signed (Schnorr over secp256k1, `@noble/secp256k1`) with a key made for that page load, as Nostr requires.
+- **Reliable delivery.** Relays can drop, repeat or reorder events, and every message goes to all six. So each side numbers its messages, resends them until the other side acknowledges them, and delivers what it receives in order and exactly once. A heartbeat every 4 s shows whether the other side is there (after 15 s of silence it counts as away); a reload is a new session, which the other side treats as its opponent leaving and coming back. A session counts only once it has answered this one by name: relays may replay messages of sessions that have ended, and a reloaded page would otherwise take its own earlier session for its opponent.
 - **Speed.** In testing, a game connected about 1–2 seconds after both pages opened, a reloaded page reconnected in under a second, and each move reached the other side in about 0.2 seconds.
 - **Why not a direct WebRTC link.** That was tried first (with [Trystero](https://github.com/dmotz/trystero)). It failed between two private windows on one computer in some browsers and on some networks: when neither browser offers a local address and the router won't loop traffic back to its own public address, or when a network blocks UDP. Only a TURN relay server, which needs an account, fixes that. Relays reachable over WebSockets work on almost any network, and the extra 0.2 s per move doesn't matter in a turn-based game.
-- **The relays.** Picked from 32 public relays tested from here: they passed ephemeral events along in 0.2–0.5 s. Some relays refuse ephemeral events, and any can go down, so the game uses six at once; it needs only one. If none can be reached for 10 s, it shows an error. The list is `RELAYS` in `src/game/channel.js`.
-- **Random opponents.** Everyone who picked **Anyone** announces itself every 2.5 s on one shared channel, the lobby (`src/game/lobby.js`), saying who it wants to play. Everyone wants whoever has already settled on them, or else the smallest id still free, so the players sort themselves into pairs with nobody in charge. Two that want each other compute the same room code from their keys (ECDH), so nobody else in the lobby can join or read their game, and meet there. If the other never shows up within 20 s, or leaves before the game starts, the search goes on. In testing, two tabs were in a game about 4 s after the second one opened. It only works while someone else is looking too: the page says how many are, and the tab's title changes when a game starts. The dev server uses a lobby of its own.
-- **Chat.** Online games have a chat next to the move list (`src/game/chat.js`), sent through the room and so encrypted like the moves. Messages are plain text, up to 300 characters. **Mute** drops the opponent's messages from then on. Each tab keeps the log in `sessionStorage`; there is no moderation and no record anywhere else. Messages that arrive while the tab is hidden are counted in its title.
-- **A fair board.** Boards often favor one corner, so neither player gets to pick the board (`src/game/remote.js`). Each side picks a random number and first sends only its hash, then both reveal. The hash of the two numbers decides the board, who plays which corner and who moves first. A side that receives a number not matching its hash shows an error.
+- **The relays.** Picked from 32 public relays tested from here: they passed ephemeral events along in 0.2–0.5 s. Some relays refuse ephemeral events, and any can go down, so the game uses six at once; it needs only one. If none can be reached for 10 s, it shows an error. The list is `RELAYS` in `src/game/channel.ts`.
+- **Random opponents.** Everyone who picked **Anyone** announces itself every 2.5 s on one shared channel, the lobby (`src/game/lobby.ts`), saying who it wants to play. Everyone wants whoever has already settled on them, or else the smallest id still free, so the players sort themselves into pairs with nobody in charge. Two that want each other compute the same room code from their keys (ECDH), so nobody else in the lobby can join or read their game, and meet there. If the other never shows up within 20 s, or leaves before the game starts, the search goes on. In testing, two tabs were in a game about 4 s after the second one opened. It only works while someone else is looking too: the page says how many are, and the tab's title changes when a game starts. The dev server uses a lobby of its own.
+- **Chat.** Online games have a chat next to the move list (`src/pages/play/chat-log.ts`), sent through the room and so encrypted like the moves. Messages are plain text, up to 300 characters. **Mute** drops the opponent's messages from then on. Each tab keeps the log in `sessionStorage`; there is no moderation and no record anywhere else. Messages that arrive while the tab is hidden are counted in its title.
+- **A fair board.** Boards often favor one corner, so neither player gets to pick the board (`src/game/remote.ts`). Each side picks a random number and first sends only its hash, then both reveal. The hash of the two numbers decides the board, who plays which corner and who moves first. A side that receives a number not matching its hash shows an error.
 - **Checking moves.** Each side replays and checks every move it receives; an illegal or out-of-turn move is refused and shown as an error.
 - **Reloads and dropped connections.** Each tab keeps its game in `sessionStorage`. When the two sides reconnect, they exchange the game and the one that is behind catches up. A side that lost its game entirely gets it back from the other.
 - **Rematch.** After a game, a new one (new random numbers, new board) starts once both players press Rematch.
@@ -330,9 +330,9 @@ The Rust arena (`engine-rs/src/bin/arena.rs`, `pnpm arena`) plays two option set
 
 #### WebAssembly (what the app runs)
 
-`scripts/build-wasm.sh` compiles `engine-rs` to two modules in `src/engine/`: `areabot.wasm`, with shared memory and atomics for threads, and `areabot-single.wasm` for pages without shared memory. `src/engine/wasm-engine.js` drives them, in the browser's engine worker and in Node alike. A small interface in `engine-rs/src/wasm.rs` passes plain numbers and addresses: the board, the position and a result block.
+`scripts/build-wasm.sh` compiles `engine-rs` to two modules in `src/engine/`: `areabot.wasm`, with shared memory and atomics for threads, and `areabot-single.wasm` for pages without shared memory. `src/engine/wasm-engine.ts` drives them, in the browser's engine worker and in Node alike. A small interface in `engine-rs/src/wasm.rs` passes plain numbers and addresses: the board, the position and a result block.
 
-- **Threads are workers.** Rust can't start threads in WebAssembly, so JS starts the helper workers (`helper-*.js`). Each runs its own instance of the module over the one shared memory, with its own stack and thread-local storage carved out of it. They share the transposition table and stop flag exactly as native threads do.
+- **Threads are workers.** Rust can't start threads in WebAssembly, so JS starts the helper workers (`helper-*.ts`). Each runs its own instance of the module over the one shared memory, with its own stack and thread-local storage carved out of it. They share the transposition table and stop flag exactly as native threads do.
 - **The clock comes from the host.** Rust's standard clock doesn't exist in WebAssembly, so search deadlines use `performance.now()`.
 - **Same search as native.** At fixed depth the WebAssembly build visits exactly the same positions and returns the same move and score as the native engine. Checked on the 16 bench positions at depths 8 and 12 for both builds; `pnpm test` checks the two builds against each other.
 
@@ -350,15 +350,18 @@ On 4 threads the app's AI reached depth 19–21 within its 1 s in the opening. M
 The engine is tested from the command line: the native Rust tools for speed and matches, and the WebAssembly build for what the app runs.
 
 ```bash
-pnpm test                                 # JS tests (rules, WebAssembly engine, analysis board) and cargo test
+pnpm test                                 # type checks, JS tests (rules, WebAssembly engine, online play) and cargo test
+pnpm test:flaky                           # the online-play tests, including those that can fail on a busy machine
 pnpm arena probcut=0 - --board test-cases/close-p2-first.json --pairs 160 --time 100   # engine vs engine (native)
-node scripts/analyze.js test-cases/close-off.json --ply 20 --time 1000   # search one position (WebAssembly)
+node scripts/analyze.ts test-cases/close-off.json --ply 20 --time 1000   # search one position (WebAssembly)
 pnpm bench --depth 12 --threads 4         # WebAssembly benchmark on the bench positions (--tt-bits 24: 192 MB table)
 # Native benchmark, same output format as pnpm bench, so the two can be diffed
 cargo run --release --manifest-path engine-rs/Cargo.toml --bin bench -- test-cases/bench-positions.txt --depth 8
 # Native, timed, printing each depth: a game record or the bench positions (--pos K for one)
 cargo run --release --manifest-path engine-rs/Cargo.toml --bin bench -- test-cases/close-p2-first.json --time 60000 --all-time
 ```
+
+Tests that depend on real time passing, and so can fail by chance on a busy machine, are written with `flaky(…)` (`src/game/fake-relays.ts`) instead of `it(…)`. `pnpm test` skips them, and so does the deploy workflow. Run them after changing the matchmaking.
 
 Rust bench and arena options (`--opts` / player specs): any field of `Options` in `engine-rs/src/lib.rs`, e.g. `probcut=0`, `probcut_margin=30`, `tt_bits=24`, `voronoi_weight=0` (material only). An arena player may also set its own `depth=D`, `time=MS` or `threads=T`; `-` is the default engine. `--boards FILE` takes one grid per line instead of `--board` (`test-cases/random-boards.txt` has 160), and `--stats` on the bench prints where cutoffs happen.
 
@@ -379,27 +382,34 @@ pnpm arena depth=5 depth=4 --board test-cases/close-p2-first.json --pairs 40
 
 It is still one board, so confirm a change that helps there on random boards before keeping it.
 
-`analyze.js` replays a game record (`{ grid, moves }`, like `test-cases/*.json`), working out who moved first from which moves are legal unless `--first` is given. It prints each search depth with its score, node count and expected line. Without a record, it analyzes a random opening (`--seed`). It runs the WebAssembly build, as the app does.
+`analyze.ts` replays a game record (`{ grid, moves }`, like `test-cases/*.json`), working out who moved first from which moves are legal unless `--first` is given. It prints each search depth with its score, node count and expected line. Without a record, it analyzes a random opening (`--seed`). It runs the WebAssembly build, as the app does.
 
 ## Project Structure
 
-- `src/engine/board.js` — rules: board setup, legal moves, captures, win/draw
+The pages are written in TypeScript with [Solid 2](https://www.solidjs.com/). TypeScript only checks types (`pnpm typecheck`, also part of `pnpm test` and `pnpm build`): Vite and Node strip them, so imports name the `.ts` file itself and the scripts run without a build step. Game and engine state lives in plain classes, in `live()` values (`src/components/live.ts`) that components follow and other code reads like any variable.
+
+- `src/engine/board.ts` — rules: board setup, legal moves, captures, win/draw. Boards can be any size (the home page's demos play on small ones); the engine only takes the full one
 - `engine-rs/` — the engine, in Rust: region graph, evaluation, alpha-beta search, multi-threaded search (`src/lib.rs`), the WebAssembly interface (`src/wasm.rs`), the native benchmark and arena (`src/bin/`), and a flamegraph script for macOS `sample` output (`scripts/flamegraph.mjs`); `cargo test` for its unit tests
 - `scripts/build-wasm.sh` — builds `engine-rs` into `src/engine/areabot.wasm` (threads) and `areabot-single.wasm` (not checked in)
 - `public/coi-serviceworker.js` — coi-serviceworker 0.1.7 (MIT, license beside it), copied as published: makes pages cross-origin isolated on hosts that can't send the headers
 - `.github/workflows/pages.yml` — tests, builds and deploys to GitHub Pages on every push to `main`
-- `src/engine/wasm-engine.js` — runs the WebAssembly engine, starting helper threads for multi-threaded search
-- `src/engine/worker.js`, `src/engine/search-server.js` — the app's engine worker: one search at a time, skipping or stopping the ones the page no longer wants (`worker-node.js` runs it in Node for tests)
-- `src/engine/engine-client.js` — the page's side of the engine worker: start and cancel searches
-- `src/engine/helper-*.js`, `src/engine/spawn-node.js` — helper threads for browsers (Web Workers) and Node (`worker_threads`)
-- `src/engine/score.js` — scores: descriptions ("P1 +40", "#3"), the tempo, winning chances, move judgements
-- `src/game/tree.js` — the move tree (main line and variations) and game records
-- `src/game/remote.js` — online games: agreeing on a fair board, checking moves, reconnecting, rematches (no DOM or networking; tested in `remote.test.js`)
-- `src/game/room.js` — the connection for online games: encrypted, ordered messages over public Nostr relays (tested against fake relays in `room.test.js`)
-- `src/game/board-view.js`, `panels.js`, `dom.js` — the board canvas, the scoreboard and color buttons, DOM helpers
-- `src/game/engine.js`, `links.js` — the engine worker for the pages; links between pages and room codes
+- `src/engine/wasm-engine.ts` — runs the WebAssembly engine, starting helper threads for multi-threaded search
+- `src/engine/worker.ts`, `src/engine/search-server.ts` — the app's engine worker: one search at a time, skipping or stopping the ones the page no longer wants (`worker-node.ts` runs it in Node for tests)
+- `src/engine/engine-client.ts` — the page's side of the engine worker: start and cancel searches
+- `src/engine/helper-*.ts`, `src/engine/spawn-node.ts` — helper threads for browsers (Web Workers) and Node (`worker_threads`); `worker-handle.ts` gives both kinds of worker one interface
+- `src/engine/rng.ts` — seeded random numbers for tests and scripts
+- `src/engine/score.ts` — scores: descriptions ("P1 +40", "#3"), the tempo, winning chances, move judgements
+- `src/game/tree.ts` — the move tree (main line and variations) and game records
+- `src/game/remote.ts` — online games: agreeing on a fair board, checking moves, reconnecting, rematches (no DOM or networking; tested in `remote.test.ts`)
+- `src/game/room.ts`, `lobby.ts`, `channel.ts` — the connection for online games: ordered messages between two players, matchmaking, and the encrypted Nostr channel under both (tested against the relays in `fake-relays.ts`)
+- `src/game/board-view.ts`, `dom.ts` — drawing the board on a canvas; small DOM and text helpers
+- `src/game/engine.ts`, `links.ts` — the engine worker for the pages; links between pages and room codes
 - `src/game/style.css` — styles for all pages
-- `index.html`, `play.html`, `analysis.html` — the three pages, with their scripts in `src/pages/` (`home.js`, `play.js`, `analysis.js`)
-- `scripts/analyze.js` — run the engine on one position from the command line
-- `scripts/bench-wasm.js` — WebAssembly benchmark (`pnpm bench`), same output as the native one
+- `index.html`, `play.html`, `analysis.html` — the three pages. Each is an empty shell that loads `src/pages/<page>.tsx`, which renders the components in `src/pages/<page>/`
+- `src/components/` — components the pages share: the board, score cards, color buttons, the move list, move navigation, keyboard shortcuts
+- `src/pages/home/` — the logo, the tiles and their options, and the how-to-play demos
+- `src/pages/play/` — the game page. `game.ts` is what every kind of game shares; `local-game.ts`, `computer-game.ts` and `online-game.ts` add their own rules, and the components show whichever one is running
+- `src/pages/analysis/` — the analysis board. `session.ts` holds the game and runs the engine; `verdicts.ts` turns its analyses into scores and move marks; the components show them
+- `scripts/analyze.ts` — run the engine on one position from the command line
+- `scripts/bench-wasm.ts` — WebAssembly benchmark (`pnpm bench`), same output as the native one
 - `test-cases/` — game records, the 16 bench positions and 160 random boards for the arena

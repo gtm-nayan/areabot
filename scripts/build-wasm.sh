@@ -10,7 +10,7 @@
 # rebuilds std on a nightly toolchain that has its source (rust-src). Set
 # AREABOT_WASM_TOOLCHAIN to use another one.
 #
-# JS creates the memory (src/engine/wasm-engine.js) with the sizes below;
+# JS creates the memory (src/engine/wasm-engine.ts) with the sizes below;
 # keep INITIAL_PAGES and MAX_PAGES there in step.
 set -e
 cd "$(dirname "$0")/.."

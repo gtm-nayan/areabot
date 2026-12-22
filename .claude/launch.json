@@ -6,6 +6,12 @@
       "runtimeExecutable": "npx",
       "runtimeArgs": ["vite", "--port", "5173", "--strictPort", "--host", "127.0.0.1"],
       "port": 5173
+    },
+    {
+      "name": "areabot-build",
+      "runtimeExecutable": "npx",
+      "runtimeArgs": ["vite", "preview", "--port", "4173", "--strictPort", "--host", "127.0.0.1", "--base", "/areabot/"],
+      "port": 4173
     }
   ]
 }

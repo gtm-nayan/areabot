@@ -9,19 +9,26 @@
     "predev": "pnpm build:wasm",
     "dev": "vite",
     "prebuild": "pnpm build:wasm",
-    "build": "vite build",
+    "build": "tsc && vite build",
     "preview": "vite preview",
+    "typecheck": "tsc",
     "pretest": "pnpm build:wasm",
-    "test": "vitest run && cargo test --release --quiet --manifest-path engine-rs/Cargo.toml",
+    "test": "tsc && vitest run && cargo test --release --quiet --manifest-path engine-rs/Cargo.toml",
+    "test:flaky": "FLAKY=1 vitest run src/game",
     "test:watch": "vitest",
-    "bench": "node scripts/bench-wasm.js",
+    "bench": "node scripts/bench-wasm.ts",
     "arena": "cargo run --release --quiet --manifest-path engine-rs/Cargo.toml --bin arena --"
   },
   "devDependencies": {
-    "vite": "^6.0.0",
-    "vitest": "^3.2.7"
+    "@solidjs/vite-plugin": "^3.0.1",
+    "@types/node": "^26.6.12",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.4",
+    "vitest": "^5.1.2"
   },
   "dependencies": {
-    "@noble/secp256k1": "3.3.0"
+    "@noble/secp256k1": "3.3.0",
+    "@solidjs/web": "^2.0.6",
+    "solid-js": "^2.0.6"
   }
 }
