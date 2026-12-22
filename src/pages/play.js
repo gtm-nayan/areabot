@@ -1,5 +1,5 @@
-// The game page: against the computer, two players on one screen, or
-// against a friend in another browser (remote.js, over room.js).
+// The game page: against the computer, two players on one screen, or online
+// (remote.js, over room.js) against a friend or a random opponent (lobby.js).
 
 import { P1, P2, COLORS, opponent, generateGrid, createGame, legalMoves } from '../engine/board.js';
 import { createRoot, play, lineFrom, turnOf } from '../game/tree.js';
@@ -7,11 +7,13 @@ import { $, h, chip, keepInView, typing } from '../game/dom.js';
 import { BoardView } from '../game/board-view.js';
 import { renderScores, renderPicker } from '../game/panels.js';
 import { createEngine, searchRequest } from '../game/engine.js';
-import { analysisUrl, boardParam, remoteUrl, validRoom } from '../game/links.js';
+import { analysisUrl, boardParam, randomUrl, remoteUrl, validRoom } from '../game/links.js';
 import { RemoteMatch } from '../game/remote.js';
+import { Chat } from '../game/chat.js';
 
 const params = new URLSearchParams(location.search);
-const mode = ['ai', 'local', 'remote'].includes(params.get('mode')) ? params.get('mode') : 'local';
+const random = params.get('mode') === 'random'; // online, against whoever else is looking
+const mode = random ? 'remote' : ['ai', 'local', 'remote'].includes(params.get('mode')) ? params.get('mode') : 'local';
 const board = boardParam(params.get('board'));
 const MIN_AI_DELAY = 350; // ms, so the computer's moves are visible
 
@@ -42,10 +44,16 @@ let ai = null; // { depth } while the computer thinks
 let aiJob = 0;
 
 // Online.
-const room = (params.get('room') ?? '').toLowerCase();
+let room = (params.get('room') ?? '').toLowerCase();
 let match = null;
-let send = () => {};
+let conn = null; // the open room
+let connection = 0; // counts rooms and lobbies, so that a late callback of an earlier one is ignored
+let lobby = null; // while looking for a random opponent
+let looking = 0; // how many others are
 let roomError = null;
+const send = (msg) => conn?.send(msg);
+const chat = mode === 'remote' ? new Chat({ send, onUnread: () => renderTitle() }) : null;
+const pageTitle = document.title;
 let gameKey = null; // which of the match's games the tree shows
 
 function names() {
@@ -162,34 +170,91 @@ function startRemote() {
   } catch {
     saved = null;
   }
+  const id = ++connection;
+  const live = () => id === connection;
   match = new RemoteMatch({
     board,
     saved,
-    send: (msg) => send(msg),
+    send,
     onChange: () => {
-      if (match.game) sessionStorage.setItem(key, JSON.stringify(match.save()));
+      if (!live()) return;
+      if (match.game) {
+        sessionStorage.setItem(key, JSON.stringify(match.save()));
+        // A reload should come back to this game, not look for another.
+        if (random) history.replaceState(null, '', randomUrl(board, room));
+      }
       followMatch();
     },
   });
+  chat.open(room);
   import('../game/room.js').then(({ openRoom }) => openRoom(room, {
     onPeer: (up) => {
+      if (!live()) return;
       if (up) {
         roomError = null;
+        lobby?.close(); // the two have met
+        lobby = null;
         match.peerJoined();
+      } else if (random && !match.game) {
+        findOpponent(); // gone before the game began
       } else {
         match.peerLeft();
       }
     },
-    onMessage: (msg) => match.receive(msg),
+    onMessage: (msg) => {
+      if (!live()) return;
+      if (msg?.t === 'chat') chat.receive(msg);
+      else match.receive(msg);
+    },
     onError: (text) => {
-      roomError = text;
+      if (live()) showRoomError(text);
+    },
+  })).then((c) => {
+    if (live()) conn = c;
+    else c.close();
+  }, connectFailed);
+  render();
+}
+
+function showRoomError(text) {
+  roomError = text;
+  render();
+}
+
+const connectFailed = (e) => showRoomError(`Could not start the connection: ${e.message}`);
+
+/** Leave the current room, if any, before a game has started in it. */
+function leaveRoom() {
+  connection++;
+  conn?.close();
+  conn = null;
+  match = null;
+  room = '';
+}
+
+/** Look for a random opponent; once found, the two meet in a room of their own. */
+function findOpponent() {
+  leaveRoom();
+  lobby?.close();
+  lobby = null;
+  looking = 0;
+  render();
+  import('../game/lobby.js').then(({ openLobby }) => openLobby({
+    onMatch: (code) => {
+      room = code;
+      startRemote();
+    },
+    onLost: () => {
+      leaveRoom();
       render();
     },
-  })).then((conn) => { send = conn.send; }, (e) => {
-    roomError = `Could not start the connection: ${e.message}`;
-    render();
-  });
-  render();
+    onCount: (n) => {
+      looking = n;
+      roomError = null;
+      render();
+    },
+    onError: showRoomError,
+  }, { lobby: import.meta.env.DEV ? 'dev' : 'v1' })).then((l) => { lobby = l; }, connectFailed);
 }
 
 /** Show the match's game: a new tree for a new game, else its new moves. */
@@ -221,7 +286,9 @@ function render() {
   renderSeats();
   $('colorPicker').hidden = !root;
   if (!root) {
-    $('moveList').replaceChildren(h('div', { class: 'tree-empty' }, 'The game starts when your opponent joins.'));
+    $('moveList').replaceChildren(h('div', { class: 'tree-empty' }, random
+      ? 'The game starts as soon as someone else is looking too.'
+      : 'The game starts when your opponent joins.'));
     return;
   }
   renderScores(current.state, names());
@@ -264,12 +331,24 @@ function renderStatus() {
   const el = $('statusBanner');
   el.className = 'status-banner';
   el.textContent = statusText(el);
+  renderTitle();
+}
+
+/** Online, the tab's title says when there is something to come back for. */
+function renderTitle() {
+  if (mode !== 'remote') return;
+  const what = !root ? (random ? 'Looking for an opponent…' : 'Waiting for your opponent…')
+    : last().state.result ? 'Game over'
+      : match?.myTurn ? '● Your move' : "Opponent's move";
+  document.title = `${chat.unread ? `(${chat.unread}) ` : ''}${what} · ${pageTitle}`;
 }
 
 function statusText(el) {
   if (!root) {
     if (match?.error || roomError) return 'The game could not start.';
-    return match?.connected ? 'Connected · agreeing on a board…' : 'Waiting for your opponent to open the link…';
+    if (match?.connected) return 'Connected · agreeing on a board…';
+    if (random) return match ? 'Found an opponent · connecting…' : 'Looking for an opponent…';
+    return 'Waiting for your opponent to open the link…';
   }
   const { state } = current;
   const nm = names();
@@ -342,6 +421,7 @@ function renderActions() {
     rematch.disabled = match.rematch.mine || !match.connected;
     rematch.textContent = match.rematch.mine ? 'Rematch asked…' : match.rematch.theirs ? 'Accept rematch' : 'Rematch';
   }
+  $('nextOpponentLink').hidden = !(random && root && (over || !match.connected));
   // Analysis in another tab, so the game stays open; online, only once it's over.
   const link = $('analyzeLink');
   link.hidden = !root?.children.length || (mode === 'remote' && !over);
@@ -355,8 +435,15 @@ function renderRemote() {
   $('remotePanel').hidden = false;
   const on = !!match?.connected;
   $('connDot').className = `conn-dot ${on ? 'on' : ''}`;
-  $('connText').textContent = on ? 'Opponent connected' : match?.game ? 'Opponent away' : 'Waiting for your opponent';
-  $('inviteBox').hidden = !match || !!match.game;
+  $('connText').textContent = on ? 'Opponent connected'
+    : match?.game ? 'Opponent away'
+      : !random ? 'Waiting for your opponent'
+        : match ? 'Connecting to your opponent'
+          : looking ? `${looking} other${looking === 1 ? '' : 's'} looking right now` : 'Nobody else is looking right now';
+  $('inviteBox').hidden = random || !match || !!match.game;
+  $('searchBox').hidden = !random || !!match;
+  $('chatPanel').hidden = !on && !match?.game;
+  chat.setConnected(on);
   const error = match?.error ?? roomError;
   $('remoteError').hidden = !error;
   $('remoteError').textContent = error ?? '';
@@ -367,8 +454,9 @@ function renderRemote() {
 $('modeLabel').textContent = {
   ai: `Against the computer · ${level ? level.name : `${thinkTime / 1000} s a move`}`,
   local: 'Two players, one screen',
-  remote: `Online game · room ${room}`,
+  remote: random ? 'Online game · random opponent' : `Online game · room ${room}`,
 }[mode];
+$('nextOpponentLink').href = randomUrl(board);
 
 $('moveList').addEventListener('click', (e) => {
   const btn = e.target.closest('[data-ply]');
@@ -417,7 +505,8 @@ addEventListener('keydown', (e) => {
 });
 
 if (mode !== 'remote') newGame();
-else if (validRoom(room)) startRemote();
+else if (validRoom(room)) startRemote(); // with a random opponent too: a reload mid-game
+else if (random) findOpponent();
 else {
   roomError = 'This link has no valid room code. Start a game from the home page.';
   render();

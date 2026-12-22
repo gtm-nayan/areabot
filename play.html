@@ -73,6 +73,10 @@
                 <button id="copyInviteBtn" class="act-btn accent" type="button">Copy</button>
               </div>
             </div>
+            <div class="search-box" id="searchBox" hidden>
+              Keep this tab open: its title changes when a game starts.
+              <a href="play.html?mode=ai&amp;level=normal" target="_blank" rel="noopener">Play the computer while you wait ↗</a>
+            </div>
             <div class="remote-error" id="remoteError" hidden></div>
           </section>
 
@@ -82,6 +86,7 @@
               <button id="undoBtn" class="act-btn" type="button" title="Take back (Ctrl+Z)">Undo</button>
               <button id="newGameBtn" class="act-btn accent" type="button">New game</button>
               <button id="rematchBtn" class="act-btn accent" type="button" hidden>Rematch</button>
+              <a id="nextOpponentLink" class="act-btn" hidden>New opponent</a>
               <a id="analyzeLink" class="act-btn" target="_blank" rel="noopener" hidden>Analyze ↗</a>
             </div>
             <div class="nav-bar">
@@ -90,6 +95,19 @@
               <button id="nextBtn" class="nav-btn" type="button" title="Forward (→)">▶</button>
               <button id="lastBtn" class="nav-btn" type="button" title="Last (↓ or End)">⏭</button>
             </div>
+          </section>
+
+          <section class="panel chat-panel" id="chatPanel" aria-label="Chat" hidden>
+            <div class="chat-head">
+              <span>Chat</span>
+              <button id="muteBtn" class="act-btn small" type="button" title="Ignore your opponent's messages">Mute</button>
+            </div>
+            <div class="chat-log" id="chatLog" role="log"></div>
+            <div class="chat-muted" id="chatMuted" hidden>Your opponent's messages are being ignored.</div>
+            <form class="chat-form" id="chatForm">
+              <input id="chatInput" type="text" aria-label="Message" autocomplete="off" disabled />
+              <button id="chatSend" class="act-btn" type="submit" disabled>Send</button>
+            </form>
           </section>
         </aside>
       </div>

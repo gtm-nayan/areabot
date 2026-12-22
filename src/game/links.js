@@ -32,6 +32,14 @@ export function remoteUrl(room, board) {
   return `play.html?${p}`;
 }
 
+/** The game page looking for a random opponent, or back in `room` with one. */
+export function randomUrl(board, room) {
+  const p = new URLSearchParams({ mode: 'random' });
+  if (room) p.set('room', room);
+  if (board) p.set('board', board);
+  return `play.html?${p}`;
+}
+
 /** An invitation pasted by the user: a link to a remote game, or its room code. */
 export function parseInvite(text) {
   const s = text.trim();
