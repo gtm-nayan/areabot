@@ -104,6 +104,20 @@ fn from_tt(v: i32, ply: i32) -> i32 {
     }
 }
 
+/// The value a table entry gives a search of `depth` plies with this window,
+/// if it was searched deep enough and settles it. Same parity only: a result
+/// must come from leaves where the same player is to move.
+#[inline(always)]
+fn usable(meta: i32, val: i32, depth: i32, alpha: i32, beta: i32, ply: i32) -> Option<i32> {
+    let tt_depth = (meta & 255) - 1;
+    if tt_depth < depth || (tt_depth - depth) & 1 != 0 {
+        return None;
+    }
+    let v = from_tt(val, ply);
+    let f = (meta >> 8) & 3;
+    (f == EXACT || (f == LOWER && v >= beta) || (f == UPPER && v <= alpha)).then_some(v)
+}
+
 /// JS `Math.round`: halves round towards +infinity.
 fn js_round(x: f64) -> i32 {
     (x + 0.5).floor() as i32
@@ -269,6 +283,10 @@ pub struct Options {
     /// Mate distance pruning: cut lines that can't end the game sooner than
     /// a game end already found. Exact; on by default (as in JS).
     pub mdp: bool,
+    /// Capture limit: around proven results, cut positions where a player
+    /// couldn't do well enough even if the other never got in the way (see
+    /// `Engine::capacity`). Exact; on by default.
+    pub capture_limit: bool,
     /// Late move reductions also in windows around proven results, at nodes
     /// with at least this many plies left (0 = never, the default). Removes
     /// most proof-search spikes but loses 10–13 cells per pair at equal time.
@@ -305,6 +323,7 @@ impl Default for Options {
             lmp: 0,
             lmr_log: 0.0,
             mdp: true,
+            capture_limit: true,
             lmr_decided: 0,
             flat_proofs: false,
             multi_pv: false,
@@ -346,6 +365,7 @@ impl Options {
             "lmp" => self.lmp = num()? as i32,
             "lmr_log" => self.lmr_log = num()?,
             "mdp" => self.mdp = flag()?,
+            "capture_limit" => self.capture_limit = flag()?,
             "lmr_decided" => self.lmr_decided = num()? as i32,
             "flat_proofs" => self.flat_proofs = flag()?,
             "multi_pv" => self.multi_pv = flag()?,
@@ -488,6 +508,16 @@ impl Shared {
     }
 }
 
+/// A position on the path being searched, with a null window (alpha,
+/// alpha + 1); depth 0 if it isn't one another thread could settle.
+#[derive(Clone, Copy, Default)]
+struct Pending {
+    h1: u32,
+    h2: u32,
+    depth: i32,
+    alpha: i32,
+}
+
 #[derive(Clone, Copy)]
 struct Undo {
     score: i32,
@@ -547,6 +577,12 @@ pub struct Engine {
     shared: Arc<Shared>,
     /// Defer siblings another thread is searching (parallel search only).
     abdada: bool,
+    /// The path to the position being searched, by ply (parallel search only).
+    path: Vec<Pending>,
+    /// Another thread settled the position at this ply (i32::MAX: none), with
+    /// this value: the search returns straight to it.
+    settled_ply: i32,
+    settled_value: i32,
     /// Counts searches (think calls), for table replacement.
     generation: i32,
 
@@ -640,6 +676,9 @@ impl Engine {
             undo: Vec::with_capacity(stack_plies),
             shared: Shared::new(opts.tt_bits),
             abdada: false,
+            path: vec![Pending::default(); MAX_PLY as usize],
+            settled_ply: i32::MAX,
+            settled_value: 0,
             generation: 0,
             nodes: 0,
             deadline: None,
@@ -741,16 +780,23 @@ impl Engine {
     }
 
     /// Cells player p would capture with each color: one pass over p's
-    /// unowned frontier regions, summing all five colors at once in one
-    /// integer (12 bits per color; no color can total more than 1080).
+    /// unowned frontier regions.
     /// (Keeping these sums up to date in make_move instead was 5% slower:
     /// every node pays for the upkeep, only interior nodes read them.)
     #[cfg_attr(feature = "profile", inline(never))]
     fn gains(&self, p: usize) -> [i32; NUM_COLORS] {
         let w = self.w;
+        self.cells_by_color(|i| self.front[p * w + i] & !(self.own[w + i] | self.own[2 * w + i]))
+    }
+
+    /// Cells of each color in the set of regions with words `word(i)`,
+    /// summing all five colors at once in one integer (12 bits per color; no
+    /// color can total more than 1080).
+    #[inline(always)]
+    fn cells_by_color(&self, word: impl Fn(usize) -> u64) -> [i32; NUM_COLORS] {
         let mut packed = 0u64;
-        for i in 0..w {
-            let mut x = self.front[p * w + i] & !(self.own[w + i] | self.own[2 * w + i]);
+        for i in 0..self.w {
+            let mut x = word(i);
             while x != 0 {
                 packed += self.gain_unit[((i << 6) | x.trailing_zeros() as usize) & RMASK];
                 x &= x - 1;
@@ -1143,9 +1189,86 @@ impl Engine {
         }
     }
 
+    /// The most cells player p could own after `moves` more moves if the
+    /// other player never got in the way, and which of those moves could be
+    /// the first to win (None: none of them). Never too low: a region j
+    /// steps away takes at least j moves to reach, and each move takes one
+    /// color, so the regions in layer j add at most their best
+    /// `moves - j + 1` colors.
+    #[cfg_attr(feature = "profile", inline(never))]
+    fn capacity(&self, p: usize, moves: usize) -> (i32, Option<i32>) {
+        let w = self.w;
+        let mut layer: Bits = [0; BW];
+        let mut avail: Bits = [0; BW];
+        for i in 0..w {
+            let free = !(self.own[w + i] | self.own[2 * w + i]) & self.valid[i];
+            layer[i] = self.front[p * w + i] & free;
+            avail[i] = free & !layer[i];
+        }
+        // best[j][n]: cells in the n + 1 biggest colors of layer j + 1.
+        let mut best = [[0; NUM_COLORS]; MAX_PLY as usize / 2 + 1];
+        let mut cells = self.score[p];
+        for k in 0..moves {
+            let mut colors = self.cells_by_color(|i| layer[i]);
+            colors.sort_unstable_by_key(|&n| std::cmp::Reverse(n));
+            for c in 1..NUM_COLORS {
+                colors[c] += colors[c - 1];
+            }
+            best[k] = colors;
+            cells = self.score[p] + (0..=k).map(|j| best[j][(k - j).min(NUM_COLORS - 1)]).sum::<i32>();
+            if cells >= TARGET_WIN {
+                return (cells, Some(k as i32 + 1));
+            }
+            if k + 1 == moves {
+                break;
+            }
+            let mut near: Bits = [0; BW];
+            self.dilate(&layer, &mut near);
+            for i in 0..w {
+                layer[i] = near[i] & avail[i];
+                avail[i] &= !layer[i];
+            }
+        }
+        (cells, None)
+    }
+
+    /// The best score player p could still get from here, for p, `depth`
+    /// plies deep: the soonest win its captures allow or, short of that, a
+    /// proven win by the biggest margin.
+    fn best_possible(&self, p: usize, depth: i32, ply: i32) -> i32 {
+        let moves_first = (p == self.to_move) as i32;
+        match self.capacity(p, ((depth + moves_first) / 2) as usize) {
+            (_, Some(k)) => MATE - (ply + 2 * k - moves_first),
+            (cells, None) => KNOWN + cells - self.score[3 - p],
+        }
+    }
+
+    /// Whether the search is on its way back up, past the position at `ply`.
+    #[inline(always)]
+    fn unwinding(&self, ply: i32) -> bool {
+        self.aborted || self.settled_ply < ply
+    }
+
+    /// The first position on the path above `ply` that another thread has
+    /// finished in the meantime, and its value.
+    fn settled_above(&self, ply: i32) -> Option<(i32, i32)> {
+        (1..ply).find_map(|q| {
+            let Pending { h1, h2, depth, alpha } = self.path[q as usize];
+            if depth == 0 {
+                return None;
+            }
+            let (meta, val) = self.tt_probe_at(h1, h2)?;
+            Some((q, usable(meta, val, depth, alpha, alpha + 1, q)?))
+        })
+    }
+
     // Depth reductions are always whole rounds (2 plies), so every leaf is
     // scored with the root player to move.
-    fn search(&mut self, depth: i32, mut alpha: i32, beta: i32, ply: i32) -> i32 {
+    //
+    // `cut`: with a null window, whether the first move is expected to beat
+    // beta (as opposed to none of the moves). It only guides how threads split
+    // up; one thread searches the same whatever it says.
+    fn search(&mut self, depth: i32, mut alpha: i32, beta: i32, ply: i32, cut: bool) -> i32 {
         self.nodes += 1;
         if self.nodes & 1023 == 0 && self.can_abort {
             if self.deadline.is_some_and(|d| now_ms() > d) || self.shared.stop.load(Relaxed) || host_cancelled() {
@@ -1154,6 +1277,12 @@ impl Engine {
         }
         if self.aborted {
             return 0;
+        }
+        if self.abdada && self.nodes & 255 == 0 {
+            if let Some((q, v)) = self.settled_above(ply) {
+                (self.settled_ply, self.settled_value) = (q, v);
+                return 0;
+            }
         }
         let me = self.to_move;
         let s = self.score;
@@ -1191,15 +1320,8 @@ impl Engine {
         let mut tt_move = -1;
         if let Some((meta, val)) = self.tt_probe() {
             tt_move = ((meta >> 10) & 7) - 1;
-            let tt_depth = (meta & 255) - 1;
-            // Same parity only: a result must come from leaves where the same
-            // player is to move.
-            if tt_depth >= depth && ((tt_depth - depth) & 1) == 0 {
-                let v = from_tt(val, ply);
-                let f = (meta >> 8) & 3;
-                if f == EXACT || (f == LOWER && v >= beta) || (f == UPPER && v <= alpha) {
-                    return v;
-                }
+            if let Some(v) = usable(meta, val, depth, alpha, beta, ply) {
+                return v;
             }
         }
 
@@ -1210,11 +1332,24 @@ impl Engine {
         if decided && non_pv {
             self.stats.decided_nodes += 1;
         }
+        // Capture limit: most positions around a proven win can't improve on
+        // it (or, for the loser, on the loss), and it's cheap to see.
+        if o.capture_limit && alpha >= KNOWN_BOUND {
+            let v = self.best_possible(me, depth, ply);
+            if v <= alpha {
+                return v;
+            }
+        } else if o.capture_limit && beta <= -KNOWN_BOUND {
+            let v = -self.best_possible(3 - me, depth, ply);
+            if v >= beta {
+                return v;
+            }
+        }
         if o.probcut != 0 && depth >= o.probcut && non_pv && !decided {
             let rbeta = beta + o.probcut_margin;
             if rbeta < KNOWN_BOUND {
-                let v = self.search(depth - 4, rbeta - 1, rbeta, ply);
-                if self.aborted {
+                let v = self.search(depth - 4, rbeta - 1, rbeta, ply, cut);
+                if self.unwinding(ply) {
                     return 0;
                 }
                 if v >= rbeta {
@@ -1226,8 +1361,8 @@ impl Engine {
         // Internal iterative deepening: no move from the table, so a search
         // two rounds shallower finds one.
         if o.iid != 0 && tt_move < 0 && depth >= o.iid {
-            self.search(depth - 4, alpha, beta, ply);
-            if self.aborted {
+            self.search(depth - 4, alpha, beta, ply, cut);
+            if self.unwinding(ply) {
                 return 0;
             }
             if let Some((meta, _)) = self.tt_probe() {
@@ -1267,11 +1402,19 @@ impl Engine {
         // The blocking move, worked out only if a reduction is considered:
         // never at the shallow nodes, which are the most numerous.
         let mut block: Option<i32> = None;
-        // ABDADA (parallel search only): a later move whose position another
-        // thread is already searching is deferred to a second pass, by which
-        // time that thread's result is usually in the shared table. The
-        // first move is never deferred. Single-threaded, one pass.
+        // ABDADA (parallel search only): a move whose position another thread
+        // is already searching is deferred to a second pass, by which time
+        // that thread's result is usually in the shared table. The first move
+        // is deferred only where no move is expected to beat beta, so all of
+        // them need searching anyway: elsewhere the others are probably not
+        // needed, or need its score first. Single-threaded, one pass.
         let cs_on = self.abdada && depth >= CS_MIN_DEPTH;
+        let first_deferrable = if non_pv && !cut { 0 } else { 1 };
+        if self.abdada {
+            let depth = if cs_on && non_pv { depth } else { 0 };
+            self.path[ply as usize] = Pending { h1: self.h1, h2: self.h2, depth, alpha };
+        }
+        let child_cut = !(non_pv && cut);
         let mut deferred = 0u32;
         'moves: for pass in 0..2 {
         if pass == 1 && deferred == 0 {
@@ -1319,7 +1462,7 @@ impl Engine {
             }
             self.make_move(m);
             let mut slot = usize::MAX;
-            if cs_on && i > 0 {
+            if cs_on && i >= first_deferrable {
                 slot = (self.h1 & CS_MASK) as usize;
                 if pass == 0 && self.shared.cs[slot].load(Relaxed) == self.h2 {
                     self.unmake_move();
@@ -1331,25 +1474,29 @@ impl Engine {
             }
             let mut v;
             if i == 0 || !o.pvs {
-                v = -self.search(depth - 1, -beta, -alpha, ply + 1);
+                v = -self.search(depth - 1, -beta, -alpha, ply + 1, child_cut);
             } else {
                 // Principal variation search: prove later moves no better with
                 // a null window; re-search only if one is.
-                v = -self.search(depth - 1 - reduce, -alpha - 1, -alpha, ply + 1);
-                if reduce != 0 && v > alpha && !self.aborted {
+                v = -self.search(depth - 1 - reduce, -alpha - 1, -alpha, ply + 1, child_cut);
+                if reduce != 0 && v > alpha && !self.unwinding(ply + 1) {
                     self.stats.lmr_research += 1;
-                    v = -self.search(depth - 1, -alpha - 1, -alpha, ply + 1);
+                    v = -self.search(depth - 1, -alpha - 1, -alpha, ply + 1, child_cut);
                 }
-                if v > alpha && v < beta && !self.aborted {
-                    v = -self.search(depth - 1, -beta, -alpha, ply + 1);
+                if v > alpha && v < beta && !self.unwinding(ply + 1) {
+                    v = -self.search(depth - 1, -beta, -alpha, ply + 1, child_cut);
                 }
             }
             if slot != usize::MAX && self.shared.cs[slot].load(Relaxed) == self.h2 {
                 self.shared.cs[slot].store(0, Relaxed);
             }
             self.unmake_move();
-            if self.aborted {
+            if self.unwinding(ply) {
                 return 0;
+            }
+            if self.settled_ply == ply {
+                self.settled_ply = i32::MAX;
+                return self.settled_value;
             }
             if v > best {
                 best = v;
@@ -1385,9 +1532,14 @@ impl Engine {
     /// The current position's (meta, value), if stored.
     #[cfg_attr(feature = "profile", inline(never))]
     fn tt_probe(&self) -> Option<(i32, i32)> {
+        self.tt_probe_at(self.h1, self.h2)
+    }
+
+    #[inline(always)]
+    fn tt_probe_at(&self, h1: u32, h2: u32) -> Option<(i32, i32)> {
         let tt = &self.shared;
-        let i = (self.h1 & tt.tt_mask) as usize;
-        let hit = |e: TtEntry| e.meta != 0 && (e.key ^ e.val as u32 ^ e.meta as u32) == self.h2;
+        let i = (h1 & tt.tt_mask) as usize;
+        let hit = |e: TtEntry| e.meta != 0 && (e.key ^ e.val as u32 ^ e.meta as u32) == h2;
         if self.opts.tt_buckets {
             // Slot 0 keeps the deepest, slot 1 the newest; a position is in
             // at most one of them.
@@ -1507,6 +1659,7 @@ impl Engine {
         let start = now_ms();
         self.deadline = time_ms.map(|t| start + t);
         self.aborted = false;
+        self.settled_ply = i32::MAX;
         self.nodes = 0;
         self.stats = Stats::default();
         self.generation += 1;
@@ -1540,19 +1693,19 @@ impl Engine {
                 let mut v;
                 if multi {
                     // An open window for every move: exact scores for all.
-                    v = -self.search(plies - 1, -INF, INF, 1);
+                    v = -self.search(plies - 1, -INF, INF, 1, false);
                     if !self.aborted {
                         let mut pv = vec![m];
                         pv.extend(self.principal_variation(plies - 1));
                         lines.push(Line { mv: m, score: v, pv });
                     }
                 } else if best_move < 0 || !self.opts.pvs {
-                    v = -self.search(plies - 1, -INF, -alpha, 1);
+                    v = -self.search(plies - 1, -INF, -alpha, 1, false);
                 } else {
                     // PVS at the root too.
-                    v = -self.search(plies - 1, -alpha - 1, -alpha, 1);
+                    v = -self.search(plies - 1, -alpha - 1, -alpha, 1, true);
                     if v > alpha && v < INF && !self.aborted {
-                        v = -self.search(plies - 1, -INF, -alpha, 1);
+                        v = -self.search(plies - 1, -INF, -alpha, 1, false);
                     }
                 }
                 self.unmake_move();
@@ -1627,10 +1780,13 @@ impl Engine {
 /// Every thread runs an ordinary iterative-deepening search of the same
 /// position; they cooperate only through the shared transposition table and
 /// the "currently searching" table, which makes a thread defer a sibling
-/// another thread is busy with. Helpers search the same depths as the main
-/// thread (staggering them was slower in JS). When the main thread's search
-/// ends it raises the stop flag, and the deepest completed result among all
-/// threads is used. With one thread this is exactly `Engine`.
+/// another thread is busy with. Every 256 nodes a thread also checks the
+/// positions above it, and returns to one that another thread has finished:
+/// the rest of its work there is no longer needed. Helpers search the same
+/// depths as the main thread (staggering them was slower in JS). When the
+/// main thread's search ends it raises the stop flag, and the deepest
+/// completed result among all threads is used. With one thread this is
+/// exactly `Engine`.
 pub struct ParallelEngine {
     engines: Vec<Engine>,
 }
@@ -2039,6 +2195,23 @@ mod tests {
         assert!(checked >= 1, "no proven positions to compare");
     }
 
+    #[test]
+    fn threads_change_speed_not_results() {
+        // Without selective search, eight threads get the same score as one,
+        // however they split up the work.
+        for seed in 0..6 {
+            let (grid, moves) = random_game(500 + seed);
+            for at in [0, 10, 20] {
+                let opts = Options::full_width();
+                let one = replay(&grid, &moves[..at], opts).think(None, 6, |_| {}).unwrap();
+                let mut e = ParallelEngine::new(&grid, opts, 8);
+                e.engines[0].copy_position_from(&replay(&grid, &moves[..at], opts));
+                let eight = e.think(None, 6, |_| {}).unwrap();
+                assert_eq!((one.depth, one.score), (eight.depth, eight.score), "seed {seed}, after {at} moves");
+            }
+        }
+    }
+
     // The tests below were the JS engine's (src/engine/search.test.js and
     // parallel.test.js), ported when the JS engine was replaced.
 
@@ -2299,6 +2472,54 @@ mod tests {
                 assert!(scores.iter().all(|s| s.signum() == scores[0].signum()), "position {i}");
             }
         }
+    }
+
+    #[test]
+    fn nobody_captures_more_than_their_capacity() {
+        let mut wins = 0;
+        for seed in 0..12 {
+            let (grid, moves) = random_game(300 + seed);
+            for from in (0..moves.len()).step_by(3) {
+                let mut e = replay(&grid, &moves[..from], Options::default());
+                // What each player could own 1..=6 of their moves from here.
+                let limits = [P1, P2].map(|p| (1..=6).map(|n| e.capacity(p, n)).collect::<Vec<_>>());
+                let mut made = [0; 2];
+                for &m in moves[from..].iter().take(12) {
+                    let p = e.to_move();
+                    e.make_move(m);
+                    let n = made[p - 1];
+                    made[p - 1] += 1;
+                    let ((limit, win), cells) = (limits[p - 1][n], e.counts()[p]);
+                    if cells >= TARGET_WIN {
+                        assert!(win.is_some_and(|k| k <= n as i32 + 1), "seed {seed}, from {from}: an unforeseen win");
+                        wins += 1;
+                    } else {
+                        assert!(win.is_some() || cells <= limit, "seed {seed}, from {from}: {cells} > {limit}");
+                    }
+                }
+            }
+        }
+        assert!(wins > 10, "only {wins} wins checked");
+    }
+
+    #[test]
+    fn capture_limit_changes_speed_not_results() {
+        // Without selective search, late in the game: same score, margin
+        // included, and fewer positions.
+        let mut nodes = [0, 0];
+        for seed in 0..6 {
+            let (grid, moves) = random_game(400 + seed);
+            for back in [6, 9, 12, 16, 20] {
+                let at = &moves[..moves.len() - back];
+                let [with, without] = [true, false].map(|capture_limit| {
+                    let r = replay(&grid, at, Options { capture_limit, ..Options::full_width() }).think(None, 5, |_| {}).unwrap();
+                    nodes[!capture_limit as usize] += r.nodes;
+                    r.score
+                });
+                assert_eq!(with, without, "seed {seed}, {back} moves from the end");
+            }
+        }
+        assert!(nodes[0] < nodes[1], "nothing was cut: {nodes:?}");
     }
 
     #[test]

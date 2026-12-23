@@ -12,10 +12,11 @@ import { handleOf } from './worker-handle.ts';
 import threadedUrl from './areabot.wasm?url';
 import singleUrl from './areabot-single.wasm?url';
 
-// More threads than performance cores slowed the search down in testing.
-const MAX_THREADS = 4;
+// Up to 8 threads (10 were slower than 8 in testing), leaving two cores for
+// the page and other programs where that still leaves four.
 const threaded = self.crossOriginIsolated && typeof Worker !== 'undefined';
-const threads = threaded ? Math.max(1, Math.min(MAX_THREADS, navigator.hardwareConcurrency || 1)) : 1;
+const cores = navigator.hardwareConcurrency || 1;
+const threads = threaded ? Math.min(cores, Math.max(4, Math.min(8, cores - 2))) : 1;
 
 const modulePromise = (async () => {
   const response = await fetch(threaded ? threadedUrl : singleUrl);
