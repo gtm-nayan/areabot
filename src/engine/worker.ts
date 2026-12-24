@@ -12,7 +12,7 @@ import { handleOf } from './worker-handle.ts';
 import threadedUrl from './areabot.wasm?url';
 import singleUrl from './areabot-single.wasm?url';
 
-// Up to 8 threads (10 were slower than 8 in testing), leaving two cores for
+// More than 8 threads mostly repeat each other's work. Two cores are left for
 // the page and other programs where that still leaves four.
 const threaded = self.crossOriginIsolated && typeof Worker !== 'undefined';
 const cores = navigator.hardwareConcurrency || 1;

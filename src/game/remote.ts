@@ -41,6 +41,7 @@ interface Derived {
 
 export type RemoteGame = SavedMatch & Derived;
 
+// Not imported from channel.ts: that would load its crypto library in offline games too.
 const hex = (bytes: Uint8Array) => Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
 const sha256 = async (text: string) => hex(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))));
 const randomNumber = () => hex(crypto.getRandomValues(new Uint8Array(16)));
@@ -82,7 +83,7 @@ async function build(mine: string, theirs: string, seat: Player, board: unknown,
   return { game: { mine, theirs, seat, board: type, ...derived, moves: [...moves] }, state };
 }
 
-/** Versions before seats went by joining order don't say what this one needs. */
+/** For a message without `waited` or `seat`, which older versions of the page leave out. */
 const outdated = () => new Error('One of you has an older version of the game open. Reload the page on both sides.');
 
 export interface MatchOptions {

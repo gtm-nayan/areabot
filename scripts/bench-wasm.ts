@@ -47,6 +47,6 @@ for (const p of positions) {
   totalNodes += r.nodes;
   totalMs += r.ms;
   console.log(`${p.label}: ${String(r.nodes).padStart(9)} nodes ${String(ms).padStart(6)}ms  depth ${r.depth}  `
-    + `${describeScore(r.score, r.toMove).text}  ${COLORS[r.move].name}`);
+    + `${describeScore(r.score, r.toMove)}  ${COLORS[r.move].name}`);
 }
 console.log(`total: ${totalNodes} nodes, ${Math.round(totalMs)}ms  (${Math.round(totalNodes / totalMs)}k nodes/s)`);

@@ -33,9 +33,8 @@ export class AnalysisSession {
   readonly analyses = live(null); // touched as nodes' analyses change
   private readonly shown;
   private readonly searching = live<TreeNode | null>(null); // the node a live search is running for
-  // A 192 MB table (2^24 positions; the game page keeps 12 MB): long and
-  // multi-line searches overflow the small one, losing what earlier moves
-  // found. Measured: depth 18 in 1.1–1.9 s instead of 5–7 s with 3 lines.
+  // 192 MB: long searches overflow the default table, losing what they found
+  // about the moves around the one on the board.
   private readonly engine = createEngine(24);
 
   constructor(root: RootNode) {
@@ -119,10 +118,6 @@ export class AnalysisSession {
     if ('engineOn' in changes || 'lines' in changes || 'analysisTime' in changes) this.restartSearch();
   }
 
-  toggleEngine(): void {
-    this.change({ engineOn: !this.settings().engineOn });
-  }
-
   private restartSearch(): void {
     this.searching.set(null);
     if (this.reviewing()) return; // it has the engine
@@ -153,8 +148,7 @@ export class AnalysisSession {
 
   /**
    * Search a node's position. Every search ends on Player 1's turn, so that
-   * each one builds on those of the moves around it: stepping a move forward
-   * or back is then about twice as fast as starting over.
+   * each one builds on those of the moves around it.
    */
   private async analyse(node: TreeNode, limits: SearchLimits, onProgress?: (result: ThinkResult) => void): Promise<ThinkResult | null> {
     const adjust = (result: ThinkResult): ThinkResult => (result.toMove === P1 ? result : {
@@ -205,9 +199,6 @@ export class AnalysisSession {
   /** Analyse every position of the game that hasn't been, for the move marks and the graph. */
   async analyzeGame(): Promise<void> {
     if (this.reviewing()) return;
-    // In game order. (From the last move back reached no deeper: 15.1 vs 15.3
-    // average depth at 0.5 s a move on a 32-move game. Each search already
-    // covers the move played next, so the table helps either way.)
     const nodes = mainline(this.view().root).filter((n) => !n.state.result && !n.review);
     const review: Review = { running: true, done: 0, total: nodes.length };
     const { reviewTime } = this.settings();

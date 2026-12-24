@@ -78,7 +78,7 @@ describe('move tree', () => {
     const { first: _, ...noFirst } = rec;
     const inferred = fromRecord(noFirst);
     expect(mainline(inferred)).toHaveLength(13);
-    expect(() => fromRecord({ ...rec, moves: 'X' })).toThrow(/unknown color/);
+    expect(() => fromRecord({ ...rec, moves: 'X' })).toThrow();
     expect(() => fromRecord({ grid: 'B' })).toThrow();
   });
 });

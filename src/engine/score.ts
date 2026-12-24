@@ -8,30 +8,27 @@ const MATE_BOUND = MATE - 10_000;
 export const KNOWN = 500_000; // won by territory only one player can reach
 const KNOWN_BOUND = KNOWN - 10_000;
 
-/** Human-readable score from P1's perspective, plus the leading player. */
-export function describeScore(score: number, toMove: Player): { leader: Player | null; text: string; decided: boolean } {
+/** Human-readable score from P1's perspective. */
+export function describeScore(score: number, toMove: Player): string {
   const v = toMove === P1 ? score : -score;
-  const leader = v > 0 ? P1 : v < 0 ? P2 : null;
+  if (v === 0) return 'Even';
+  const leader = v > 0 ? P1 : P2;
   const a = Math.abs(v);
   if (a >= MATE_BOUND) {
     // The winner's own turns: ply 1 (or 2 for the opponent) is their next turn.
     const turns = Math.ceil((MATE - a) / 2);
-    const text = turns === 1 ? `P${leader} wins next turn` : `P${leader} wins in ${turns} turns`;
-    return { leader, text, decided: true };
+    return turns === 1 ? `P${leader} wins next turn` : `P${leader} wins in ${turns} turns`;
   }
-  if (a >= KNOWN_BOUND) return { leader, text: `P${leader} wins (territory sealed)`, decided: true };
-  if (a === 0) return { leader, text: 'Even', decided: false };
-  return { leader, text: `P${leader} +${a}`, decided: false };
+  return a >= KNOWN_BOUND ? `P${leader} wins (territory sealed)` : `P${leader} +${a}`;
 }
 
 // The value of having the move. Every position the engine scores has the
 // root player to move, so its scores leave this out: a constant can't change
-// which move it picks. Measured on 160 self-play games (9,883 positions,
-// 100 ms searches, 15% random moves): the side to move went on to win
-// 1 / (1 + e^(−(score + 15) / 30)) of the time, and a player's score rose
-// by 36 cells on average just from having moved (the other side to move).
-// The app adds it to unproven scores, so they compare across moves.
+// which move it picks. The app adds it to unproven scores, so they compare
+// across moves.
 export const TEMPO = 15;
+// Fitted to self-play results together with TEMPO: the side to move wins
+// 1 / (1 + e^(−(score + TEMPO) / CHANCE_SCALE)) of the time.
 const CHANCE_SCALE = 30;
 
 /** The score as the app shows it: unproven scores include the tempo. */

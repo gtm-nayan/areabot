@@ -52,7 +52,6 @@ export interface SearchResult extends Line {
 
 export interface ThinkResult extends SearchResult {
   threads: number;
-  mainDepth?: number;
 }
 
 export interface ThinkOptions {
@@ -74,7 +73,7 @@ export interface ThinkOptions {
 /** What the module exports (engine-rs/src/wasm.rs); pointers are byte offsets into its memory. */
 interface EngineExports {
   areabot_alloc(bytes: number): number;
-  engine_new(grid: number, shared: number, thread: number, ttBits: number): number;
+  engine_new(grid: number, shared: number, helper: 0 | 1, ttBits: number): number;
   engine_set_position(engine: number, owner: number, a1: Color, a2: Color, toMove: Player): void;
   engine_is_over(engine: number): number;
   engine_think(engine: number, timeMs: number, maxDepth: number, progress: 0 | 1, multiPv: 0 | 1, endOn: Player | 0): number;
@@ -278,7 +277,7 @@ export class WasmEngine {
       nodes += r.nodes;
       if (r.depth > best.depth && !r.partial) best = r;
     }
-    return { ...best, nodes, ms: main.ms, threads: this.threads, mainDepth: main.depth };
+    return { ...best, nodes, ms: main.ms, threads: this.threads };
   }
 
   close(): void {

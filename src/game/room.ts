@@ -83,10 +83,8 @@ export async function openRoom(code: string, { onPeer, onMessage, onError }: Roo
       return;
     }
     if (peer?.session !== p.s) {
-      // Someone new: the other side reloaded, or arrived for the first time.
-      // Or a relay is replaying a session that has ended, even this side's
-      // own before a reload. Only a live one can answer this session by name,
-      // so greet it, and wait for that.
+      // Someone new, or a relay replaying a session that has ended. Only a live
+      // one can answer this session by name, so greet it and wait for that.
       if (p.t !== session) {
         publish({ s: session, t: p.s, a: 0 });
         return;

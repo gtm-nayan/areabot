@@ -1,8 +1,7 @@
 // An encrypted broadcast channel over public Nostr relays: everyone who opens
 // the same code hears what the others publish. No account, no server of ours,
-// and it works on any network that can open a WebSocket to the relays. (A
-// direct browser-to-browser WebRTC link, tried first, failed on some networks
-// and browsers, and only a TURN relay server would have fixed that.)
+// and it works on any network that can open a WebSocket to the relays. (WebRTC
+// doesn't: some networks and browsers need a TURN server to connect.)
 //
 // The code is the shared secret: its hash names the topic, and it keys the
 // AES-GCM encryption, so relays see only opaque blobs. The events are
@@ -55,7 +54,7 @@ export interface NostrFilter {
   since?: number;
 }
 
-// Relays that passed ephemeral events along in testing, at 0.2-0.5 s.
+// Many public relays refuse ephemeral events, so test one before adding it.
 export const RELAYS = [
   'wss://nos.lol',
   'wss://relay.primal.net',

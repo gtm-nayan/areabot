@@ -1,4 +1,4 @@
-//! WebAssembly interface, used by `src/engine/wasm-engine.js`.
+//! WebAssembly interface, used by `src/engine/wasm-engine.ts`.
 //!
 //! The module is built with shared memory (see `scripts/build-wasm.sh`), so
 //! every thread of a search is a separate instance of this module, in its
@@ -38,7 +38,7 @@ const MAX_PV: usize = 64;
 const MAX_LINES: usize = 3;
 /// Result block: found, move, score, depth, plies, to move, partial, nodes,
 /// ms, pv length, the pv (MAX_PV slots); then the number of lines and, for
-/// each, move, score, pv length and pv. Read by wasm-engine.js.
+/// each, move, score, pv length and pv. Read by wasm-engine.ts.
 const LINE_LEN: usize = 3 + MAX_PV;
 const LINES_AT: usize = 10 + MAX_PV;
 const RESULT_LEN: usize = LINES_AT + 1 + MAX_LINES * LINE_LEN;
@@ -86,18 +86,14 @@ fn install_panic_hook() {
     }));
 }
 
-/// Memory for the caller to fill (grids, owner arrays).
+/// Memory for the caller to fill (grids, owner arrays). Nothing here is ever
+/// freed: the caller drops the whole module instance and its memory instead.
 #[no_mangle]
 pub extern "C" fn areabot_alloc(len: usize) -> *mut u8 {
     let mut v = Vec::<u8>::with_capacity(len);
     let p = v.as_mut_ptr();
     std::mem::forget(v);
     p
-}
-
-#[no_mangle]
-pub unsafe extern "C" fn areabot_free(p: *mut u8, len: usize) {
-    drop(Vec::from_raw_parts(p, 0, len));
 }
 
 /// The table and stop flag a parallel search shares; 2^tt_bits entries.
@@ -110,12 +106,6 @@ pub extern "C" fn shared_new(tt_bits: u32) -> *const Shared {
 #[no_mangle]
 pub unsafe extern "C" fn shared_set_stop(shared: *const Shared, stop: u32) {
     (*shared).stop.store(stop != 0, Relaxed);
-}
-
-/// Release the caller's reference (engines hold their own).
-#[no_mangle]
-pub unsafe extern "C" fn shared_free(shared: *const Shared) {
-    drop(Arc::from_raw(shared));
 }
 
 /// An engine for `grid` (CELLS color indices). With `shared` null it is a
@@ -137,11 +127,6 @@ pub unsafe extern "C" fn engine_new(grid: *const u8, shared: *const Shared, help
         Engine::with_shared(grid, opts, shared)
     };
     Box::into_raw(Box::new(Handle { engine, result: [0.0; RESULT_LEN] }))
-}
-
-#[no_mangle]
-pub unsafe extern "C" fn engine_free(h: *mut Handle) {
-    drop(Box::from_raw(h));
 }
 
 /// Load a position: owner per cell (0 none, 1, 2), each player's active

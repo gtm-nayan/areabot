@@ -20,13 +20,13 @@
 //! decided by the board, not the engines; the net margin still says which
 //! engine did better on it.
 
-use areabot_engine::{grid_from_str, Options, ParallelEngine, CELLS, HEIGHT, P1, P2, WIDTH};
+use areabot_engine::{grid_from_str, start_position, Options, ParallelEngine, P1, P2};
 use std::process::exit;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 use std::time::Instant;
 
-/// Same generator as the JS arena (mulberry32).
+/// Floats in [0, 1) from a seed (mulberry32).
 struct Rng(u32);
 impl Rng {
     fn next(&mut self) -> f64 {
@@ -55,12 +55,9 @@ struct GameResult {
 }
 
 fn start_engine(s: &Setup, opts: Options, threads: usize) -> ParallelEngine {
-    let (c1, c2) = ((HEIGHT - 1) * WIDTH, WIDTH - 1);
-    let mut owner = vec![0u8; CELLS];
-    owner[c1] = 1;
-    owner[c2] = 2;
     let mut e = ParallelEngine::new(&s.grid, opts, threads);
-    e.set_position(&owner, [0, s.grid[c1], s.grid[c2]], s.first);
+    let (owner, active) = start_position(&s.grid);
+    e.set_position(&owner, active, s.first);
     for &m in &s.opening {
         e.make_move(m);
     }

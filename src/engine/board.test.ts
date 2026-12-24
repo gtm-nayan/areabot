@@ -92,7 +92,7 @@ describe('moves', () => {
 describe('test-case records', () => {
   const dir = new URL('../../test-cases/', import.meta.url);
   for (const f of readdirSync(dir).filter((f) => f.endsWith('.json'))) {
-    it(`loads and replays ${f}`, () => {
+    it(`loads the board of ${f}`, () => {
       const rec = JSON.parse(readFileSync(new URL(f, dir), 'utf8'));
       const grid = gridFromString(rec.grid);
       expect(gridToString(grid)).toBe(rec.grid);

@@ -69,11 +69,10 @@ const res = await searcher.think({
   timeMs,
   maxDepth,
   onProgress: (r) => {
-    const s = describeScore(r.score, r.toMove).text;
-    console.log(`depth ${String(r.depth).padStart(2)}  ${s.padEnd(28)} ${String(r.nodes).padStart(9)} nodes ${String(Math.round(r.ms)).padStart(5)}ms  ${turns(r.pv)}`);
+    console.log(`depth ${String(r.depth).padStart(2)}  ${describeScore(r.score, r.toMove).padEnd(28)} ${String(r.nodes).padStart(9)} nodes ${String(Math.round(r.ms)).padStart(5)}ms  ${turns(r.pv)}`);
   },
 });
 searcher.close();
 if (!res) throw new Error('the search returned nothing');
-console.log(`\nbest: ${name(res.move)}  (${describeScore(res.score, res.toMove).text}, depth ${res.depth}, `
+console.log(`\nbest: ${name(res.move)}  (${describeScore(res.score, res.toMove)}, depth ${res.depth}, `
   + `${Math.round(res.nodes / Math.max(1, res.ms))}k nodes/s${threads > 1 ? ` on ${threads} threads` : ''})`);

@@ -1,7 +1,7 @@
 //! Search benchmark for the native engine.
 //!
 //! Fixed depth, on the 16 bench positions, with the same output as the
-//! WebAssembly benchmark (scripts/bench-wasm.js) so the two can be diffed:
+//! WebAssembly benchmark (scripts/bench-wasm.ts) so the two can be diffed:
 //!
 //!   cargo run --release --manifest-path engine-rs/Cargo.toml --bin bench -- \
 //!     test-cases/bench-positions.txt [--depth D] [--full-width]
@@ -13,7 +13,7 @@
 //! --depth counts full turns (default 8). --time MS searches each position
 //! for up to MS milliseconds; like the app, the engine doesn't start a depth
 //! after 40% of the time, unless --all-time. --tt-bits B sets the
-//! transposition table to 2^B entries (default 20, as in JS). --pos K runs
+//! transposition table to 2^B entries (default 20). --pos K runs
 //! only the K-th position (1-based). --threads T searches on T threads
 //! (ParallelEngine); times are then wall-clock, node counts summed over the
 //! threads, and results no longer exactly repeatable.
@@ -23,8 +23,8 @@
 //! owner` (grid: color letters, owner: one digit per cell).
 
 use areabot_engine::{
-    build_regions, describe_score, grid_from_str, Options, ParallelEngine, Stats, ThinkResult, CELLS,
-    COLOR_LETTERS, COLOR_NAMES, HEIGHT, WIDTH,
+    build_regions, describe_score, grid_from_str, start_position, Options, ParallelEngine, Stats, ThinkResult, CELLS,
+    COLOR_LETTERS, COLOR_NAMES,
 };
 use std::process::exit;
 
@@ -54,12 +54,8 @@ fn load(file: &str, text: &str) -> Vec<Position> {
         let first = json_field(text, "first").map_or(1, num);
         let letter = |ch: u8| COLOR_LETTERS.iter().position(|&l| l == ch).expect("bad move letter") as u8;
         let moves = json_field(text, "moves").unwrap_or("").bytes().map(letter).collect();
-        // The start position: each player owns their corner's region.
-        let (c1, c2) = ((HEIGHT - 1) * WIDTH, WIDTH - 1);
-        let mut owner = vec![0u8; CELLS];
-        owner[c1] = 1;
-        owner[c2] = 2;
-        return vec![Position { label: file.to_string(), active: [0, grid[c1], grid[c2]], grid, owner, to_move: first, moves }];
+        let (owner, active) = start_position(&grid);
+        return vec![Position { label: file.to_string(), active, grid, owner, to_move: first, moves }];
     }
     text.lines()
         .filter(|l| !l.trim().is_empty())
