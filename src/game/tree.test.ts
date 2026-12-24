@@ -4,7 +4,7 @@ import {
   createTree, play, pathTo, mainline, movesAfter, lastOf, isMainline, makeMainline, remove,
   turnOf, opensTurn, toRecord, fromRecord, type MoveNode, type TreeNode,
 } from './tree.ts';
-import { MATE, KNOWN, TEMPO, formatEval, moverChances, p1Chances, judgeMove } from '../engine/score.ts';
+import { MATE, KNOWN, TEMPO, formatEval, toOwnTurn, moverChances, p1Chances, judgeMove } from '../engine/score.ts';
 import { rng } from '../engine/rng.ts';
 
 const newRoot = (seed = 1, first: Player = P1) => createTree(createGame(generateGrid('random', rng(seed)), first));
@@ -94,6 +94,11 @@ describe('score helpers', () => {
     expect(formatEval(MATE - 3, P2)).toBe('#−2');
     expect(formatEval(-(KNOWN + 30), P1)).toBe('P2✓');
     expect(formatEval(KNOWN - 10, P2)).toBe('P2✓'); // the winner can be behind in cells for now
+  });
+
+  it('shows a position the same from the search before a move and from its own', () => {
+    // Both searches end on P1's turn, so P2's score is P1's negated.
+    for (const s of [40, -7, KNOWN + 30, -(KNOWN + 30)]) expect(formatEval(toOwnTurn(-s), P2)).toBe(formatEval(s, P1));
   });
 
   it('maps scores to winning chances, with the side to move ahead at 0', () => {

@@ -38,6 +38,13 @@ const CHANCE_SCALE = 30;
 export const displayScore = (score: number): number => (Math.abs(score) >= KNOWN_BOUND ? score : score + TEMPO);
 
 /**
+ * A score from a search that ended with the opponent to move (endOn), as if
+ * it had ended on the player's own turn like the others: such a score leaves
+ * out the opponent's tempo instead of the player's.
+ */
+export const toOwnTurn = (score: number): number => (Math.abs(score) >= KNOWN_BOUND ? score : score - 2 * TEMPO);
+
+/**
  * Short score from P1's perspective, for lists: "+42" / "−17" cells (with
  * the tempo), "#5" / "#−5" for a forced win in that many of the winner's
  * turns, "P1✓" / "P2✓" for a win decided by sealed territory (the engine

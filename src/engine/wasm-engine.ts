@@ -61,6 +61,12 @@ export interface ThinkOptions {
   onProgress?: ((r: ThinkResult) => void) | null;
   /** Score every legal move exactly; `lines` then holds them (otherwise it is empty). */
   multiPv?: boolean;
+  /**
+   * End every search with this player to move (default: the side to move), so
+   * that neighboring moves of a game share stored results. See toOwnTurn in
+   * score.ts for the scores.
+   */
+  endOn?: Player;
   /** Polled every 1024 nodes: once true, the search stops at its last complete depth. */
   cancelled?: (() => boolean) | null;
 }
@@ -71,7 +77,7 @@ interface EngineExports {
   engine_new(grid: number, shared: number, thread: number, ttBits: number): number;
   engine_set_position(engine: number, owner: number, a1: Color, a2: Color, toMove: Player): void;
   engine_is_over(engine: number): number;
-  engine_think(engine: number, timeMs: number, maxDepth: number, progress: 0 | 1, multiPv: 0 | 1): number;
+  engine_think(engine: number, timeMs: number, maxDepth: number, progress: 0 | 1, multiPv: 0 | 1, endOn: Player | 0): number;
   shared_new(ttBits: number): number;
   shared_set_stop(shared: number, stop: 0 | 1): void;
   // The threaded build only:
@@ -236,14 +242,14 @@ export class WasmEngine {
    * after each completed depth (main thread). With several threads `nodes`
    * counts all of them.
    */
-  async think({ timeMs = 1000, maxDepth = 63, onProgress = null, multiPv = false, cancelled = null }: ThinkOptions = {}): Promise<ThinkResult | null> {
+  async think({ timeMs = 1000, maxDepth = 63, onProgress = null, multiPv = false, endOn, cancelled = null }: ThinkOptions = {}): Promise<ThinkResult | null> {
     if (this.isOver() || !this.position) return null;
     await this.ready;
     const time = timeMs ?? -1;
     const run = () => {
       this.onProgress = onProgress && ((r) => onProgress({ ...r, threads: this.threads }));
       this.cancelled = cancelled;
-      const r = readResult(this.memory, this.x.engine_think(this.main, time, maxDepth, onProgress ? 1 : 0, multiPv ? 1 : 0));
+      const r = readResult(this.memory, this.x.engine_think(this.main, time, maxDepth, onProgress ? 1 : 0, multiPv ? 1 : 0, endOn ?? 0));
       this.onProgress = null;
       this.cancelled = null;
       return r;
@@ -257,7 +263,7 @@ export class WasmEngine {
     this.x.shared_set_stop(this.shared, 0);
     const waits = this.helpers.map((helper) => new Promise<SearchResult | null>((resolve) => { helper.resolve = resolve; }));
     for (const { handle } of this.helpers) {
-      handle.post({ type: 'search', id, position: this.position, timeMs: time, maxDepth, multiPv });
+      handle.post({ type: 'search', id, position: this.position, timeMs: time, maxDepth, multiPv, endOn });
     }
     // The main search runs synchronously here, the helpers in their workers.
     const main = run();

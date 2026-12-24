@@ -5,7 +5,7 @@
 import { gridFromString, type Position } from './board.ts';
 import type { ThinkOptions, ThinkResult, WasmEngine } from './wasm-engine.ts';
 
-export type SearchLimits = Pick<ThinkOptions, 'timeMs' | 'maxDepth' | 'multiPv'>;
+export type SearchLimits = Pick<ThinkOptions, 'timeMs' | 'maxDepth' | 'multiPv' | 'endOn'>;
 
 /** A position to search, and how far. */
 export interface SearchRequest extends Position, SearchLimits {
@@ -44,7 +44,7 @@ export function serveSearches(
   let queue = Promise.resolve();
   const stale = (id: number) => control !== null && Atomics.load(control, 0) > id;
 
-  async function search({ id, grid, timeMs, maxDepth, multiPv, ...position }: { id: number } & SearchRequest) {
+  async function search({ id, grid, timeMs, maxDepth, multiPv, endOn, ...position }: { id: number } & SearchRequest) {
     if (stale(id)) {
       post({ id, type: 'done', result: null });
       return;
@@ -61,6 +61,7 @@ export function serveSearches(
       timeMs,
       maxDepth,
       multiPv,
+      endOn,
       cancelled: () => stale(id),
       onProgress: (result) => post({ id, type: 'progress', result }),
     });

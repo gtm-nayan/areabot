@@ -86,24 +86,23 @@ button:disabled { cursor: default; }
 .btn-primary:hover { background: var(--accent-dark); }
 .btn-secondary:hover { background: var(--metal-hover); color: var(--text-clear); }
 
-/* scoreboard */
-.scoreboard { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+/* score boxes, above and below the board: one row each, the name on the side of the player's corner */
 .player-card {
-  padding: 12px 14px;
+  padding: 8px 14px;
   display: flex;
-  flex-direction: column;
-  gap: 8px;
+  align-items: center;
+  gap: 14px;
   transition: border-color 0.15s, box-shadow 0.15s;
 }
+.player-card.top, .player-card.top .player-header { flex-direction: row-reverse; }
 .player-card.to-move { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent), var(--shadow); }
 .player-card.winner { border-color: #d6a300; box-shadow: 0 0 0 2px #d6a300, var(--shadow); }
-.player-header { display: flex; align-items: center; gap: 8px; }
+.player-header { display: flex; align-items: center; gap: 8px; flex: none; }
 .player-name { font-weight: 600; color: var(--text-clear); }
 .player-corner { color: var(--muted); font-size: 13px; }
 .color-swatch {
-  margin-left: auto;
-  width: 22px;
-  height: 22px;
+  width: 18px;
+  height: 18px;
   border-radius: 5px;
   border: 2px solid rgba(0, 0, 0, 0.15);
 }
@@ -120,6 +119,8 @@ button:disabled { cursor: default; }
 
 .progress-bar-bg {
   position: relative;
+  flex: 1;
+  min-width: 60px;
   height: 10px;
   background: var(--low);
   border-radius: 5px;
@@ -136,10 +137,15 @@ button:disabled { cursor: default; }
 }
 .stat-text {
   display: flex;
-  justify-content: space-between;
+  flex: none;
+  gap: 12px;
   color: var(--muted);
   font-size: 13px;
   font-variant-numeric: tabular-nums;
+}
+@media (max-width: 600px) {
+  .player-card { flex-wrap: wrap; row-gap: 8px; }
+  .player-card .progress-bar-bg { order: 3; flex-basis: 100%; }
 }
 
 /* board column + side column */
@@ -153,17 +159,6 @@ button:disabled { cursor: default; }
 }
 .game-board-column { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 .board-row { display: flex; gap: 8px; align-items: stretch; }
-/* The game page's score boxes, above and below the board: one compact row each. */
-.board-card { flex-direction: row; align-items: center; gap: 14px; padding: 8px 14px; }
-.board-card[hidden] { display: none; }
-.board-card .player-header { flex: none; }
-.board-card .color-swatch { margin-left: 2px; width: 18px; height: 18px; }
-.board-card .progress-bar-bg { flex: 1; min-width: 60px; }
-.board-card .stat-text { flex: none; gap: 12px; }
-@media (max-width: 600px) {
-  .board-card { flex-wrap: wrap; row-gap: 8px; }
-  .board-card .progress-bar-bg { order: 3; flex-basis: 100%; }
-}
 .canvas-container {
   position: relative;
   flex: 1;
@@ -709,20 +704,7 @@ a.act-btn { text-decoration: none; display: inline-flex; align-items: center; }
 .tile-dots span { width: 10px; height: 10px; border-radius: 2px; background: var(--low); }
 .tile-dots span.on { background: var(--c); }
 
-.play-bar { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
-.options-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  background: none;
-  border: none;
-  padding: 4px 2px;
-  color: var(--muted);
-  font-size: 14px;
-}
-.options-toggle:hover, .options-toggle[aria-expanded='true'] { color: var(--accent); }
-.options-summary { color: var(--text); }
-.options-panel { display: flex; flex-wrap: wrap; gap: 14px 28px; padding: 12px 16px; }
+.play-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .option { display: flex; align-items: center; gap: 10px; font-size: 14px; color: var(--muted); }
 .segmented { display: inline-flex; border-radius: 6px; box-shadow: var(--metal-shadow); overflow: hidden; }
 .segmented button {
@@ -811,7 +793,6 @@ a.act-btn { text-decoration: none; display: inline-flex; align-items: center; }
   .game-play-area { grid-template-columns: 1fr; }
   .side-column { height: auto; min-height: 0; }
   .moves-panel { max-height: 360px; }
-  .scoreboard { grid-template-columns: 1fr; }
 }
 @media (max-width: 720px) {
   .tile-grid { grid-template-columns: repeat(2, 1fr); }

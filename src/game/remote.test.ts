@@ -18,15 +18,18 @@ async function until(cond: () => unknown, what = 'condition') {
  * may rewrite messages; `link.up = false` drops them. `sides.a` / `sides.b`
  * can be replaced (a reload).
  */
-function pair({ boardA = null, boardB = null, tamper = (m) => m }: {
+function pair({ boardA = null, boardB = null, waitA = 1000, tamper = (m) => m }: {
   boardA?: BoardInit | null;
   boardB?: BoardInit | null;
+  waitA?: number; // how many ms earlier than b side a joined
   tamper?: (msg: MatchMessage, from: Side) => MatchMessage;
 } = {}) {
   const link = { up: true };
+  const start = performance.now() - 5000;
   const make = (from: Side, to: Side, board: BoardInit | null, saved: SavedMatch | null = null) => new RemoteMatch({
     board,
     saved,
+    joined: from === 'a' ? start - waitA : start,
     send: (msg) => {
       const copy = structuredClone(msg);
       if (link.up) setTimeout(() => sides[to].receive(tamper(copy, from)));
@@ -59,9 +62,11 @@ describe('remote games', () => {
     const y = await deriveGame('bb', 'aa', 'random');
     expect(gridToString(x.grid)).toBe(gridToString(y.grid));
     expect(x.first).toBe(y.first);
-    expect(x.seat + y.seat).toBe(3);
     const z = await deriveGame('aa', 'cc', 'random');
     expect(gridToString(z.grid)).not.toBe(gridToString(x.grid));
+    // Either player may be the one to move first.
+    const firsts = await Promise.all(['b1', 'b2', 'b3', 'b4', 'b5', 'b6', 'b7', 'b8'].map(async (b) => (await deriveGame('aa', b, 'random')).first));
+    expect(new Set(firsts)).toEqual(new Set([1, 2]));
   });
 
   it('gives both sides the same board, opposite seats', async () => {
@@ -72,6 +77,24 @@ describe('remote games', () => {
     expect(a.game.first).toBe(b.game.first);
     expect(a.game.seat + b.game.seat).toBe(3);
     expect(a.myTurn).not.toBe(b.myTurn);
+  });
+
+  it('seats the players in the order they joined', async () => {
+    for (const waitA of [1000, -1000]) {
+      const { sides } = pair({ waitA });
+      await connect(sides);
+      expect([sides.a.game.seat, sides.b.game.seat]).toEqual(waitA > 0 ? [1, 2] : [2, 1]);
+    }
+  });
+
+  it('says so when the other side has an older version', async () => {
+    const { sides } = pair({
+      tamper: (m, from) => (from === 'b' && m.t === 'reveal' ? { ...m, waited: undefined } as unknown as MatchMessage : m),
+    });
+    sides.a.peerJoined();
+    sides.b.peerJoined();
+    await until(() => sides.a.error, 'an error');
+    expect(sides.a.error).toMatch(/older version/);
   });
 
   it('uses the board type either side asked for', async () => {
@@ -118,7 +141,7 @@ describe('remote games', () => {
     const { sides, make } = pair();
     await connect(sides);
     await playTo(sides, 5);
-    const seat = sides.b.game.seat;
+    const { seat } = sides.b.game;
     sides.a.peerLeft();
     sides.b = make('b', 'a', null); // reloaded with nothing saved
     sides.a.peerJoined();
@@ -172,6 +195,7 @@ describe('remote games', () => {
     expect(a.game.moves).toEqual([]);
     expect(gridToString(a.game.grid)).toBe(gridToString(b.game.grid));
     expect(gridToString(a.game.grid)).not.toBe(gridToString(old.grid));
+    expect([a.game.seat, b.game.seat]).toEqual([1, 2]); // as before
     expect(a.rematch).toEqual({ mine: false, theirs: false });
   });
 });

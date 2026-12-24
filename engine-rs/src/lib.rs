@@ -299,6 +299,11 @@ pub struct Options {
     /// an exact score and line (`ThinkResult::lines`). Slower than the
     /// default, which only proves the other moves worse.
     pub multi_pv: bool,
+    /// Analysis: end every search with this player to move, looking one ply
+    /// past the last full turn if that isn't the side to move (0: always the
+    /// side to move). Stored results only serve searches that end on the same
+    /// player, so with a fixed one, neighboring moves of a game share them.
+    pub end_on: usize,
 }
 
 impl Default for Options {
@@ -327,6 +332,7 @@ impl Default for Options {
             lmr_decided: 0,
             flat_proofs: false,
             multi_pv: false,
+            end_on: 0,
         }
     }
 }
@@ -369,6 +375,7 @@ impl Options {
             "lmr_decided" => self.lmr_decided = num()? as i32,
             "flat_proofs" => self.flat_proofs = flag()?,
             "multi_pv" => self.multi_pv = flag()?,
+            "end_on" => self.end_on = num()? as usize,
             _ => return Err(format!("unknown option {name}")),
         }
         Ok(())
@@ -1650,8 +1657,9 @@ impl Engine {
     }
 
     /// Iterative-deepening search. Depth counts full turns: depth N looks at
-    /// N of our moves and the opponent's reply to each (2N plies). time_ms
-    /// None = no time limit. `progress` is called after each completed depth.
+    /// N of our moves and the opponent's reply to each (2N plies, or one more
+    /// with `Options::end_on`). time_ms None = no time limit. `progress` is
+    /// called after each completed depth.
     pub fn think(&mut self, time_ms: Option<f64>, max_depth: i32, mut progress: impl FnMut(&ThinkResult)) -> Option<ThinkResult> {
         if self.is_over() {
             return None;
@@ -1682,8 +1690,9 @@ impl Engine {
         };
         let multi = self.opts.multi_pv;
 
-        for depth in 1..=max_depth.min(MAX_PLY / 2 - 1) {
-            let plies = 2 * depth;
+        let extra = (self.opts.end_on != 0 && self.opts.end_on != to_move) as i32;
+        for depth in 1..=max_depth.min(MAX_PLY / 2 - 1 - extra) {
+            let plies = 2 * depth + extra;
             self.can_abort = depth > 1;
             let mut alpha = -INF;
             let mut best_move = -1;
@@ -2421,6 +2430,33 @@ mod tests {
             }
             assert!(m.lines.len() >= 2 && m.lines.iter().all(|l| !l.pv.is_empty()));
         }
+    }
+
+    #[test]
+    fn ending_on_a_fixed_player_shares_results_between_neighboring_moves() {
+        // With every search ending on P1's turn, the one after a move is part
+        // of the one before it: the same score, seen from the other side.
+        let (grid, moves) = random_game(26);
+        let opts = Options { multi_pv: true, end_on: P1, ..Options::full_width() };
+        let mut compared = 0;
+        for i in (0..moves.len().min(40)).step_by(4) {
+            // P1 to move, 8 plies; then P2 to move, 7 plies (3 turns and one).
+            let before = replay(&grid, &moves[..i], opts).think(None, 4, |_| {}).unwrap();
+            for line in &before.lines {
+                let mut e = replay(&grid, &moves[..i], opts);
+                e.make_move(line.mv);
+                SCORED_ROOT.with(|r| r.set(Some(P1)));
+                let after = e.think(None, 3, |_| {});
+                SCORED_ROOT.with(|r| r.set(None));
+                let Some(after) = after else { continue };
+                assert_eq!((before.plies, after.plies), (8, 7));
+                if line.score.abs() < KNOWN_BOUND {
+                    assert_eq!(line.score, -after.score, "position {i}, move {}", line.mv);
+                    compared += 1;
+                }
+            }
+        }
+        assert!(compared > 15, "only {compared} compared");
     }
 
     #[test]

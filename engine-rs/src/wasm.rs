@@ -162,13 +162,14 @@ pub unsafe extern "C" fn engine_is_over(h: *const Handle) -> u32 {
 }
 
 /// Search for up to `time_ms` (negative: no limit) and `max_depth` full
-/// turns; with `multi_pv`, score every move (`Options::multi_pv`). Returns
-/// the result block (found = 0 if the game is over). With `report` set,
-/// calls `host_progress` after each depth.
+/// turns; `multi_pv` and `end_on` are the engine options of those names.
+/// Returns the result block (found = 0 if the game is over). With `report`
+/// set, calls `host_progress` after each depth.
 #[no_mangle]
-pub unsafe extern "C" fn engine_think(h: *mut Handle, time_ms: f64, max_depth: i32, report: u32, multi_pv: u32) -> *const f64 {
+pub unsafe extern "C" fn engine_think(h: *mut Handle, time_ms: f64, max_depth: i32, report: u32, multi_pv: u32, end_on: u32) -> *const f64 {
     let Handle { engine, result } = &mut *h;
     engine.opts.multi_pv = multi_pv != 0;
+    engine.opts.end_on = end_on as usize;
     let time = (time_ms >= 0.0).then_some(time_ms);
     // Progress goes to the same block as the final result.
     let r = engine.think(time, max_depth, |r| {

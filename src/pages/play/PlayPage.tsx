@@ -29,9 +29,9 @@ export function PlayPage(props: { game: Game }) {
     const s = state();
     return s ? { state: s, hover: game.canMove() ? hover() : null, flip: bottom() === P2 } : null;
   };
-  const card = (player: () => Player, corner: 'bottom-left' | 'top-right') => (
+  const card = (player: () => Player, top: boolean) => (
     <Show when={state()}>
-      {(s) => <PlayerCard compact player={player()} state={s()} name={game.names()[player()]} corner={corner} />}
+      {(s) => <PlayerCard top={top} player={player()} state={s()} name={game.names()[player()]} />}
     </Show>
   );
 
@@ -46,9 +46,9 @@ export function PlayPage(props: { game: Game }) {
       <Header subtitle={game.label} />
       <div class="game-play-area">
         <div class="game-board-column">
-          {card(() => opponent(bottom()), 'top-right')}
+          {card(() => opponent(bottom()), true)}
           <div class="board-row"><Board picture={picture()} /></div>
-          {card(bottom, 'bottom-left')}
+          {card(bottom, false)}
           <div class={['status-banner', game.status().kind]}>{game.status().text}</div>
           <Show when={state()}>
             {(s) => <ColorPicker state={s()} locked={!game.canMove()} onPick={(c) => game.pick(c)} onHover={setHover} />}

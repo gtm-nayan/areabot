@@ -26,6 +26,7 @@ export class OnlineGame extends Game {
   readonly looking = live(0); // how many others are looking for one too
   readonly chat = new ChatLog((msg) => this.room?.send(msg));
   private readonly board: BoardInit | null;
+  private readonly joined = performance.now(); // or started looking: decides who is Player 1
   private readonly roomError = live<string | null>(null);
   private code = '';
   private room: Room | null = null;
@@ -126,6 +127,7 @@ export class OnlineGame extends Game {
     const live = () => id === this.connection;
     const match = new RemoteMatch({
       board: this.board,
+      joined: this.joined,
       saved: loadJson(sessionStorage, store),
       send: (msg) => this.room?.send(msg),
       onChange: () => {
@@ -186,7 +188,7 @@ export class OnlineGame extends Game {
         this.roomError.set(null);
       },
       onError: (text) => this.roomError.set(text),
-    }, { lobby: import.meta.env.DEV ? 'dev' : 'v1' })).then((lobby) => { this.lobby = lobby; }, this.connectFailed);
+    }, { lobby: import.meta.env.DEV ? 'dev' : 'v2' })) // a new name when the match protocol changes: versions don't mix.then((lobby) => { this.lobby = lobby; }, this.connectFailed);
   }
 
   private closeLobby(): void {

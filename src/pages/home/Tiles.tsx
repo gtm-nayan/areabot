@@ -1,6 +1,6 @@
 import { For } from 'solid-js';
 import { newRoomCode, remoteUrl } from '../../game/links.ts';
-import { options } from './options.ts';
+import { board } from './BoardChoice.tsx';
 
 const LEVELS = [
   { level: 'easy', title: 'Easy', dots: 1, color: '#1ef02d' },
@@ -8,8 +8,8 @@ const LEVELS = [
   { level: 'hard', title: 'Hard', dots: 3, color: '#ff1e1e' },
 ];
 
-/** The game page, with the chosen options. */
-const playUrl = (params: Record<string, string>) => `play.html?${new URLSearchParams({ ...params, board: options().board })}`;
+/** The game page, with the chosen board. */
+const playUrl = (params: Record<string, string>) => `play.html?${new URLSearchParams({ ...params, board: board() })}`;
 
 /** One tile for each way to play. They are links, so they open in a new tab too. */
 export function Tiles() {
@@ -17,7 +17,7 @@ export function Tiles() {
     <div class="tile-grid">
       <For each={LEVELS}>
         {({ level, title, dots, color }) => (
-          <a class="tile" href={playUrl({ mode: 'ai', level, side: options().side })}>
+          <a class="tile" href={playUrl({ mode: 'ai', level })}>
             <span class="tile-dots">
               <For each={[1, 2, 3]}>
                 {(n) => <span class={{ on: n <= dots }} style={n <= dots ? { '--c': color } : undefined} />}
@@ -32,7 +32,7 @@ export function Tiles() {
         <span class="tile-title">Anyone</span>
         <span class="tile-sub">Online · random opponent</span>
       </a>
-      <button class="tile" type="button" onClick={() => { location.href = remoteUrl(newRoomCode(), options().board); }}>
+      <button class="tile" type="button" onClick={() => { location.href = remoteUrl(newRoomCode(), board()); }}>
         <span class="tile-title">Friend</span>
         <span class="tile-sub">Online · send a link</span>
       </button>

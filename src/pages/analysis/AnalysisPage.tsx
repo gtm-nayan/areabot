@@ -80,18 +80,16 @@ export function AnalysisPage(props: Props) {
     >
       <div class="container">
         <NewBoard />
-        <div class="scoreboard">
-          <PlayerCard player={P1} state={shownState()} name={PLAYER_NAMES[P1]} corner="bottom-left" />
-          <PlayerCard player={P2} state={shownState()} name={PLAYER_NAMES[P2]} corner="top-right" />
-        </div>
         <div class="game-play-area">
           <div class="game-board-column">
+            <PlayerCard top player={P2} state={shownState()} name={PLAYER_NAMES[P2]} />
             <div class="board-row">
               <Board picture={picture()}>
                 <Show when={preview()}>{(p) => <div class="preview-badge">{p().label}</div>}</Show>
               </Board>
               <EvalBar />
             </div>
+            <PlayerCard player={P1} state={shownState()} name={PLAYER_NAMES[P1]} />
             <div class={['status-banner', { over: !!state().result || !!session.error() }]}>{status()}</div>
             <ColorPicker state={state()} gains best={bestMove(session)} evalOf={evalOf} onPick={(c) => session.pick(c)} onHover={setHover} />
             <ReviewPanel />

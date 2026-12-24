@@ -4,11 +4,10 @@ interface Props {
   player: Player;
   state: GameState;
   name: string;
-  corner: 'bottom-left' | 'top-right';
-  compact?: boolean; // a single row, beside the board
+  top?: boolean; // above the board, by the top-right corner; otherwise below it, by the bottom-left one
 }
 
-/** A player's name, corner, color and progress to 541 cells. */
+/** A player's name, corner, color and progress to 541 cells: a row beside the board, the name on the side of their corner. */
 export function PlayerCard(props: Props) {
   const cells = () => props.state.counts[props.player];
   const share = () => `${((cells() / CELLS) * 100).toFixed(1)}%`;
@@ -16,7 +15,7 @@ export function PlayerCard(props: Props) {
   return (
     <div
       class={['panel player-card', {
-        'board-card': props.compact,
+        top: props.top,
         'to-move': !props.state.result && props.state.toMove === props.player,
         winner: props.state.result?.winner === props.player,
       }]}
@@ -24,7 +23,7 @@ export function PlayerCard(props: Props) {
       <div class="player-header">
         <span class={`marker marker-p${props.player}`} />
         <span class="player-name">{props.name}</span>
-        <span class="player-corner">{props.corner}</span>
+        <span class="player-corner">{props.top ? 'top-right' : 'bottom-left'}</span>
         <span class="color-swatch" title={color().name} style={{ background: color().hex }} />
       </div>
       <div class="progress-bar-bg">

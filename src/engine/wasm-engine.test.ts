@@ -124,6 +124,16 @@ describe('WebAssembly engine', () => {
     expect(checked).toBeGreaterThan(20);
   });
 
+  it('ends every search on the player asked for, on one thread and on four', async () => {
+    const s = createGame(generateGrid('random', rng(18)));
+    for (const toMove of [1, 2] as const) {
+      for (const threads of [1, 4]) {
+        const r = await think({ ...s, toMove }, threads, { timeMs: null, maxDepth: 5, endOn: 1 });
+        expect([r.depth, r.plies]).toEqual([5, toMove === 1 ? 10 : 11]);
+      }
+    }
+  });
+
   it('stops a search without a time limit once cancelled', async () => {
     const s = createGame(generateGrid('random', rng(40)));
     for (const threads of [1, 4]) {

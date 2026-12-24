@@ -1,8 +1,10 @@
 // A game between two browsers, with no server to referee it. The two sides
 // agree on a random seed that neither chose alone: each commits to a random
 // number (sends its hash), and reveals it only once the other side has
-// committed or revealed. The seed decides the board, who plays which corner
-// and who moves first, and each side checks every move the other sends.
+// committed or revealed. The seed decides the board and who moves first, and
+// each side checks every move the other sends. Player 1 is whoever joined
+// first: each side says how long it had been waiting when the two met (not
+// the time it joined, as their clocks may differ).
 //
 // No DOM and no networking: the caller passes `send` and feeds in what
 // arrives (room.ts does it over Nostr relays). Messages must arrive in order.
@@ -15,24 +17,24 @@ import { boardParam } from './links.ts';
 
 export type MatchMessage =
   | { t: 'commit'; commit: string; board: BoardInit | null }
-  | { t: 'reveal'; number: string; board: BoardInit | null }
+  | { t: 'reveal'; number: string; board: BoardInit | null; waited: number } // ms
   | { t: 'move'; ply: number; c: Color }
-  | { t: 'sync'; a: string; b: string; board: BoardInit; moves: Color[] }
+  | { t: 'sync'; a: string; b: string; seat: Player; board: BoardInit; moves: Color[] } // `a` and `seat` are the sender's
   | { t: 'rematch' };
 
 /** What arrives claims to be a MatchMessage, but the other side could send anything. */
 type Untrusted = Record<string, unknown> | null | undefined;
 
-/** Enough to resume a game: the two revealed numbers, the board type and the moves. */
+/** Enough to resume a game: the two revealed numbers, this side's seat, the board type and the moves. */
 export interface SavedMatch {
   mine: string;
   theirs: string;
+  seat: Player;
   board: BoardInit;
   moves: Color[];
 }
 
 interface Derived {
-  seat: Player;
   first: Player;
   grid: Uint8Array;
 }
@@ -58,21 +60,18 @@ function sfc32(a: number, b: number, c: number, d: number): () => number {
   };
 }
 
-/** The game the two revealed numbers stand for, seen by the side that chose `mine`. */
-export async function deriveGame(mine: string, theirs: string, board: BoardInit): Promise<Derived> {
-  const [lo] = [mine, theirs].sort();
-  const seed = await sha256(`areabot:${gameId(mine, theirs)}`);
-  const word = (k: number) =>parseInt(seed.slice(k * 8, k * 8 + 8), 16);
-  const loSeat = word(0) & 1 ? P2 : P1;
+/** The game the two revealed numbers stand for, whichever side's comes first. */
+export async function deriveGame(a: string, b: string, board: BoardInit): Promise<Derived> {
+  const seed = await sha256(`areabot:${gameId(a, b)}`);
+  const word = (k: number) => parseInt(seed.slice(k * 8, k * 8 + 8), 16);
   return {
-    seat: mine === lo ? loSeat : opponent(loSeat),
-    first: word(0) & 2 ? P2 : P1,
+    first: word(0) & 1 ? P2 : P1,
     grid: generateGrid(board, sfc32(word(1), word(2), word(3), word(4))),
   };
 }
 
 /** A game and its position after `moves`; throws on an illegal move. */
-async function build(mine: string, theirs: string, board: unknown, moves: Color[]): Promise<{ game: RemoteGame; state: GameState }> {
+async function build(mine: string, theirs: string, seat: Player, board: unknown, moves: Color[]): Promise<{ game: RemoteGame; state: GameState }> {
   const type = boardParam(board) ?? 'random';
   const derived = await deriveGame(mine, theirs, type);
   const state = createGame(derived.grid, derived.first);
@@ -80,8 +79,11 @@ async function build(mine: string, theirs: string, board: unknown, moves: Color[
     if (state.result || !legalMoves(state).includes(m)) throw new Error('The game record has an illegal move.');
     applyMove(state, m);
   }
-  return { game: { mine, theirs, board: type, ...derived, moves: [...moves] }, state };
+  return { game: { mine, theirs, seat, board: type, ...derived, moves: [...moves] }, state };
 }
+
+/** Versions before seats went by joining order don't say what this one needs. */
+const outdated = () => new Error('One of you has an older version of the game open. Reload the page on both sides.');
 
 export interface MatchOptions {
   /** Delivers to the other side. */
@@ -92,6 +94,8 @@ export interface MatchOptions {
   board?: BoardInit | null;
   /** What save() returned, to resume after a reload. */
   saved?: SavedMatch | null;
+  /** When this side joined, on the performance.now() clock (default: now). */
+  joined?: number;
 }
 
 export class RemoteMatch {
@@ -103,15 +107,18 @@ export class RemoteMatch {
   private readonly send: (msg: MatchMessage) => void;
   private readonly onChange: () => void;
   private readonly board: BoardInit | null;
+  private readonly joined: number;
+  private waited = 0; // ms, from joining until the other side did
   private seed: { number: string; commit: string; revealed: boolean } | null = null; // this side's, while agreeing on one
   private theirs: { commit: string; board: BoardInit | null } | null = null; // the other side's commitment
   private queue: Promise<unknown> = Promise.resolve();
 
-  constructor({ send, onChange = () => {}, board = null, saved = null }: MatchOptions) {
+  constructor({ send, onChange = () => {}, board = null, saved = null, joined = performance.now() }: MatchOptions) {
     this.send = send;
     this.onChange = onChange;
     this.board = boardParam(board);
-    if (saved) this.enqueue(async () => this.take(await build(saved.mine, saved.theirs, saved.board, saved.moves)));
+    this.joined = joined;
+    if (saved?.seat) this.enqueue(async () => this.take(await build(saved.mine, saved.theirs, saved.seat, saved.board, saved.moves)));
   }
 
   /** Events are handled one at a time, in order. */
@@ -130,11 +137,12 @@ export class RemoteMatch {
   /** Enough to resume the game after a reload. */
   save(): SavedMatch | null {
     const g = this.game;
-    return g && { mine: g.mine, theirs: g.theirs, board: g.board, moves: g.moves };
+    return g && { mine: g.mine, theirs: g.theirs, seat: g.seat, board: g.board, moves: g.moves };
   }
 
   peerJoined(): Promise<unknown> {
     this.connected = true;
+    this.waited = performance.now() - this.joined;
     this.onChange();
     return this.enqueue(async () => {
       if (this.game) return this.sendSync();
@@ -199,7 +207,7 @@ export class RemoteMatch {
   private reveal(seed: { number: string; revealed: boolean }): void {
     if (seed.revealed) return;
     seed.revealed = true;
-    this.send({ t: 'reveal', number: seed.number, board: this.board });
+    this.send({ t: 'reveal', number: seed.number, board: this.board, waited: this.waited });
   }
 
   private async handle(msg: Untrusted): Promise<void> {
@@ -218,12 +226,18 @@ export class RemoteMatch {
         if (this.theirs && commit !== this.theirs.commit) {
           throw new Error("The opponent's random number does not match what it committed to.");
         }
+        const { waited } = msg;
+        if (typeof waited !== 'number') throw outdated();
         const theirBoard = this.theirs ? this.theirs.board : boardParam(msg.board);
         const seed = await this.commit();
         this.reveal(seed);
-        // Both sides order the two board requests the same way.
+        // Both sides order the two board requests the same way, and see the
+        // same two waits.
         const [a, b] = seed.commit < commit ? [this.board, theirBoard] : [theirBoard, this.board];
-        return this.take(await build(seed.number, number, a ?? b ?? 'random', []));
+        const joinedFirst = this.waited === waited ? seed.commit < commit : this.waited > waited;
+        // A rematch keeps the seats, even if someone has reloaded since.
+        const seat = this.game?.seat ?? (joinedFirst ? P1 : P2);
+        return this.take(await build(seed.number, number, seat, a ?? b ?? 'random', []));
       }
       case 'move': {
         const { ply } = msg;
@@ -268,7 +282,8 @@ export class RemoteMatch {
     // Two different games (a reload or a rematch that only one side saw):
     // both sides pick the same one, a game still being played over a
     // finished one, and the other side takes it.
-    const other = await build(b, a, msg.board, theirMoves);
+    if (msg.seat !== P1 && msg.seat !== P2) throw outdated();
+    const other = await build(b, a, opponent(msg.seat), msg.board, theirMoves);
     if (g) {
       const mineDone = !!this.state?.result;
       const theirsDone = !!other.state.result;
@@ -297,6 +312,6 @@ export class RemoteMatch {
 
   private sendSync(): void {
     const g = this.game;
-    if (g) this.send({ t: 'sync', a: g.mine, b: g.theirs, board: g.board, moves: g.moves });
+    if (g) this.send({ t: 'sync', a: g.mine, b: g.theirs, seat: g.seat, board: g.board, moves: g.moves });
   }
 }

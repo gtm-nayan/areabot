@@ -1,4 +1,6 @@
-import { legalMoves, type Color } from '../../engine/board.ts';
+import { P1, legalMoves, type Color } from '../../engine/board.ts';
+import { toOwnTurn } from '../../engine/score.ts';
+import type { SearchLimits } from '../../engine/search-server.ts';
 import type { ThinkResult } from '../../engine/wasm-engine.ts';
 import { live } from '../../components/live.ts';
 import { createEngine, searchRequest } from '../../game/engine.ts';
@@ -131,13 +133,17 @@ export class AnalysisSession {
 
   private async search(node: TreeNode): Promise<void> {
     const { analysisTime, lines } = this.settings();
-    const request = searchRequest(node.state, { timeMs: analysisTime || null, multiPv: lines > 1 });
     this.error.set(null);
     this.searching.set(node);
+    const start = performance.now();
     // Any later search or cancel() resolves this one with null.
     try {
-      const result = await this.engine.search(request, (progress) => this.keep(node, progress));
-      if (!result) return;
+      const limits = { timeMs: analysisTime || null, multiPv: lines > 1 };
+      const result = await this.analyse(node, limits, (progress) => this.keep(node, progress));
+      if (!result) {
+        this.countAsReview(node, performance.now() - start);
+        return;
+      }
       this.keep(node, result);
       this.searching.set(null);
     } catch (e) {
@@ -146,16 +152,41 @@ export class AnalysisSession {
   }
 
   /**
+   * Search a node's position. Every search ends on Player 1's turn, so that
+   * each one builds on those of the moves around it: stepping a move forward
+   * or back is then about twice as fast as starting over.
+   */
+  private async analyse(node: TreeNode, limits: SearchLimits, onProgress?: (result: ThinkResult) => void): Promise<ThinkResult | null> {
+    const adjust = (result: ThinkResult): ThinkResult => (result.toMove === P1 ? result : {
+      ...result,
+      score: toOwnTurn(result.score),
+      lines: result.lines.map((line) => ({ ...line, score: toOwnTurn(line.score) })),
+    });
+    const result = await this.engine.search(searchRequest(node.state, { ...limits, endOn: P1 }), onProgress && ((r) => onProgress(adjust(r))));
+    return result && adjust(result);
+  }
+
+  /**
    * Keep a node's live analysis if it is deeper than the last (or has lines,
-   * if wanted). One that scored every move and goes deeper than the node's
-   * game analysis replaces that too, so the move marks use the best known.
+   * if wanted).
    */
   private keep(node: TreeNode, result: ThinkResult): void {
     const old = node.eval;
     const addsLines = this.settings().lines > 1 && result.lines.length > 0 && !old?.lines.length;
     if (!old || result.depth >= old.depth || addsLines) node.eval = result;
-    if (node.review && scoresAll(node, node.eval) && node.eval.depth > node.review.depth) node.review = node.eval;
+    this.countAsReview(node, result.ms);
     this.noteThreads(result);
+  }
+
+  /**
+   * Live analysis that scored every move counts as the position's game
+   * analysis too, which marks the moves played from it: once it ran for at
+   * least as long as that takes, or if it goes deeper than the one there is.
+   */
+  private countAsReview(node: TreeNode, ms: number): void {
+    if (scoresAll(node, node.eval) && (node.review ? node.eval.depth > node.review.depth : ms >= this.settings().reviewTime)) {
+      node.review = node.eval;
+    }
     this.analyses.touch();
   }
 
@@ -186,16 +217,11 @@ export class AnalysisSession {
     this.review.set(review);
     try {
       for (const n of nodes) {
-        if (scoresAll(n, n.eval) && n.eval.ms >= reviewTime) {
-          // Already analysed live, every move, for at least as long as a review.
-          n.review = n.eval;
-        } else {
-          const result = await this.engine.search(searchRequest(n.state, { timeMs: reviewTime, multiPv: true }));
-          if (!review.running) return;
-          if (result) {
-            n.review = scoresAll(n, n.eval) && n.eval.depth > result.depth ? n.eval : result;
-            this.noteThreads(result);
-          }
+        const result = await this.analyse(n, { timeMs: reviewTime, multiPv: true });
+        if (!review.running) return;
+        if (result) {
+          n.review = scoresAll(n, n.eval) && n.eval.depth > result.depth ? n.eval : result;
+          this.noteThreads(result);
         }
         review.done++;
         this.review.touch();

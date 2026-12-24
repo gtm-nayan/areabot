@@ -26,7 +26,7 @@ export function EnginePanel() {
     const a = analysis();
     if (review?.running) return `Analyzing the game: ${review.done}/${review.total}`;
     if (state().result) return `Final: ${state().counts[P1]} – ${state().counts[P2]}`;
-    if (!session.settings().engineOn) return a ? `Game analysis · depth ${a.depth}` : 'Analysis off · press L';
+    if (!session.settings().engineOn) return a ? `Analyzed · depth ${a.depth}` : 'Analysis off · press L';
     return a ? `Depth ${a.depth}${speed(a)}${session.thinking() ? '' : ' · done'}` : 'Starting…';
   };
 
