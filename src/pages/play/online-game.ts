@@ -188,7 +188,8 @@ export class OnlineGame extends Game {
         this.roomError.set(null);
       },
       onError: (text) => this.roomError.set(text),
-    }, { lobby: import.meta.env.DEV ? 'dev' : 'v2' })) // a new name when the match protocol changes: versions don't mix.then((lobby) => { this.lobby = lobby; }, this.connectFailed);
+      // Needs a new name when the match protocol changes, so that versions don't mix.
+    }, { lobby: import.meta.env.DEV ? 'dev' : 'v2' })).then((lobby) => { this.lobby = lobby; }, this.connectFailed);
   }
 
   private closeLobby(): void {
