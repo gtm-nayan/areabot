@@ -25,7 +25,8 @@ export type Player = typeof P1 | typeof P2;
 export type Color = number;
 export type PerPlayer<T> = Record<Player, T>;
 export type BoardInit = 'random' | 'half-rotate';
-export type Result = { winner: Player; draw?: never } | { draw: true; winner?: never };
+/** `resigned`: the loser gave up, which the board doesn't show (the pages set it, not the rules here). */
+export type Result = { winner: Player; resigned?: true; draw?: never } | { draw: true; winner?: never; resigned?: never };
 
 /** What the engine needs to know of a position on a given grid. */
 export interface Position {
@@ -46,6 +47,9 @@ const corners = (cells: number, width: number): PerPlayer<number> => ({ [P1]: ce
 export const START = corners(CELLS, WIDTH);
 
 export const opponent = (p: Player): Player => (p === P1 ? P2 : P1);
+
+/** The result of a game that `loser` resigned. */
+export const resignation = (loser: Player): Result => ({ winner: opponent(loser), resigned: true });
 
 /** Generate a grid of color indices. `rng` returns floats in [0, 1). */
 export function generateGrid(init: BoardInit = 'random', rng: () => number = Math.random, width = WIDTH, height = HEIGHT): Uint8Array {

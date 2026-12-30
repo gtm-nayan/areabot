@@ -101,6 +101,10 @@ export class OnlineGame extends Game {
     if (this.canMove()) this.match()?.play(color); // the match reports it back, and follow() shows it
   }
 
+  override resign(): void {
+    this.match()?.resign(); // likewise
+  }
+
   override undoTarget(): null {
     return null;
   }
@@ -189,7 +193,7 @@ export class OnlineGame extends Game {
       },
       onError: (text) => this.roomError.set(text),
       // Needs a new name when the match protocol changes, so that versions don't mix.
-    }, { lobby: import.meta.env.DEV ? 'dev' : 'v2' })).then((lobby) => { this.lobby = lobby; }, this.connectFailed);
+    }, { lobby: import.meta.env.DEV ? 'dev' : 'v3' })).then((lobby) => { this.lobby = lobby; }, this.connectFailed);
   }
 
   private closeLobby(): void {
@@ -201,7 +205,7 @@ export class OnlineGame extends Game {
     this.roomError.set(`Could not start the connection: ${e.message}`);
   };
 
-  /** Bring the board up to date with the match: a new game, or its new moves. */
+  /** Bring the board up to date with the match: a new game, its new moves, or a resignation. */
   private follow(match: RemoteMatch): void {
     this.match.touch();
     const g = match.game;
@@ -214,9 +218,15 @@ export class OnlineGame extends Game {
     }
     const v = this.view()!;
     const before = lastOf(v.root);
+    const shown = before.state.result;
+    const moves = g.moves.slice(before.ply);
+    // A move that crossed a resignation goes before it.
+    if (moves.length && shown?.resigned) before.state = { ...before.state, result: null };
     let last: TreeNode = before;
-    for (const move of g.moves.slice(before.ply)) last = play(last, move);
+    for (const move of moves) last = play(last, move);
+    const result = match.state?.result ?? null;
+    if (result?.resigned && last.state.result?.winner !== result.winner) last.state = { ...last.state, result };
     // Someone looking back through the moves stays where they are.
-    if (last !== before) this.show(v.current === before ? last : v.current);
+    if (last !== before || last.state.result !== shown) this.show(v.current === before ? last : v.current);
   }
 }

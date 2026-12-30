@@ -179,6 +179,83 @@ describe('remote games', () => {
     expect(other.myTurn).toBe(true);
   });
 
+  it('ends the game when a side resigns, on either turn, and allows a rematch', async () => {
+    for (const onTurn of [true, false]) {
+      const { sides } = pair();
+      await connect(sides);
+      await playTo(sides, 3);
+      const { a, b } = sides;
+      const quitter = a.myTurn === onTurn ? a : b;
+      const winner = quitter === a ? b.game.seat : a.game.seat;
+      quitter.resign();
+      await until(() => a.state.result && b.state.result, 'the resignation');
+      for (const s of [a, b]) expect(s.state.result).toEqual({ winner, resigned: true });
+      expect([a.myTurn, b.myTurn]).toEqual([false, false]);
+
+      const old = a.game;
+      a.requestRematch();
+      b.requestRematch();
+      await until(() => a.game !== old && b.game.mine === a.game.theirs, 'the rematch');
+      expect([a.state.result, b.state.result]).toEqual([null, null]);
+    }
+  });
+
+  it('agrees on the game when a resignation crosses a move or another resignation', async () => {
+    for (const alsoResigns of [false, true]) {
+      const { sides } = pair();
+      await connect(sides);
+      const { a, b } = sides;
+      const mover = a.myTurn ? a : b;
+      const quitter = mover === a ? b : a;
+      quitter.resign();
+      mover.play(legalMoves(mover.state)[0]);
+      if (alsoResigns) mover.resign();
+      await until(() => quitter.game.moves.length === 1 && mover.state.result, 'both');
+      await new Promise((r) => setTimeout(r, 20));
+      for (const s of [a, b]) {
+        expect(s.error).toBe(null);
+        expect(s.game.moves).toHaveLength(1);
+        expect(s.state.result).toEqual({ winner: mover.game.seat, resigned: true });
+      }
+    }
+  });
+
+  it('refuses an illegal move after resigning', async () => {
+    const { sides } = pair();
+    await connect(sides);
+    const quitter = sides.a.myTurn ? sides.b : sides.a;
+    quitter.resign();
+    const { result } = quitter.state;
+    await quitter.receive({ t: 'move', ply: 0, c: quitter.state.active[1] });
+    expect(quitter.error).not.toBe(null);
+    expect(quitter.state.result).toEqual(result);
+  });
+
+  it('keeps a resignation over a reload, and passes on one missed while apart', async () => {
+    const { sides, link, make } = pair();
+    await connect(sides);
+    await playTo(sides, 2);
+    link.up = false;
+    // The opponent of the one who resigns may have moved meanwhile.
+    const mover = sides.a.myTurn ? 'a' : 'b';
+    const quitter = mover === 'a' ? 'b' : 'a';
+    sides[mover].play(legalMoves(sides[mover].state)[0]);
+    sides[quitter].resign();
+    const result = { winner: sides[mover].game.seat, resigned: true };
+    sides[mover].peerLeft();
+    sides[quitter] = make(quitter, mover, null, sides[quitter].save());
+    await until(() => sides[quitter].game, 'the saved game');
+    expect(sides[quitter].state.result).toEqual(result);
+    link.up = true;
+    sides.a.peerJoined();
+    sides.b.peerJoined();
+    await until(() => sides[mover].state.result && sides[quitter].game.moves.length === 3, 'both to catch up');
+    for (const s of [sides.a, sides.b]) {
+      expect(s.error).toBe(null);
+      expect(s.state.result).toEqual(result);
+    }
+  });
+
   it('starts a rematch only once both sides ask, on a new board', async () => {
     const { sides } = pair();
     await connect(sides);

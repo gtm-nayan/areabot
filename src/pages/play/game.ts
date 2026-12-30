@@ -1,4 +1,4 @@
-import { legalMoves, type Color, type PerPlayer, type Player } from '../../engine/board.ts';
+import { legalMoves, resignation, type Color, type PerPlayer, type Player } from '../../engine/board.ts';
 import { live } from '../../components/live.ts';
 import { outcome, PLAYER_NAMES } from '../../game/dom.ts';
 import { lastOf, play, turnOf, type RootNode, type TreeNode } from '../../game/tree.ts';
@@ -59,16 +59,32 @@ export abstract class Game {
     if (node !== this.view()?.current) this.show(node);
   }
 
-  /** Where Undo goes, if anywhere. */
+  /** Where Undo goes, if anywhere: a move back, or to before a resignation. */
   undoTarget(): TreeNode | null {
-    return this.view()?.current.parent ?? null;
+    const n = this.view()?.current;
+    return n?.state.result?.resigned ? n : n?.parent ?? null;
   }
 
   undo(): void {
     const n = this.undoTarget();
     if (!n) return;
     n.children.length = 0;
+    if (n.state.result?.resigned) n.state = { ...n.state, result: null };
     this.show(n);
+  }
+
+  /** Who the Resign button gives up for: this browser's player, or on a shared screen the one to move. */
+  resigner(): Player | null {
+    const last = this.last();
+    return !last || last.state.result ? null : this.seat() ?? last.state.toMove;
+  }
+
+  resign(): void {
+    const loser = this.resigner();
+    const last = this.last();
+    if (!loser || !last) return;
+    last.state = { ...last.state, result: resignation(loser) };
+    this.show(last);
   }
 
   /** What the banner under the board says. */

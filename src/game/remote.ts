@@ -10,7 +10,7 @@
 // arrives (room.ts does it over Nostr relays). Messages must arrive in order.
 
 import {
-  P1, P2, opponent, generateGrid, createGame, applyMove, legalMoves,
+  P1, P2, opponent, generateGrid, createGame, applyMove, legalMoves, resignation,
   type BoardInit, type Color, type GameState, type Player,
 } from '../engine/board.ts';
 import { boardParam } from './links.ts';
@@ -19,19 +19,21 @@ export type MatchMessage =
   | { t: 'commit'; commit: string; board: BoardInit | null }
   | { t: 'reveal'; number: string; board: BoardInit | null; waited: number } // ms
   | { t: 'move'; ply: number; c: Color }
-  | { t: 'sync'; a: string; b: string; seat: Player; board: BoardInit; moves: Color[] } // `a` and `seat` are the sender's
+  | { t: 'resign' }
+  | { t: 'sync'; a: string; b: string; seat: Player; board: BoardInit; moves: Color[]; resigned: Player | null } // `a` and `seat` are the sender's
   | { t: 'rematch' };
 
 /** What arrives claims to be a MatchMessage, but the other side could send anything. */
 type Untrusted = Record<string, unknown> | null | undefined;
 
-/** Enough to resume a game: the two revealed numbers, this side's seat, the board type and the moves. */
+/** Enough to resume a game: the two revealed numbers, this side's seat, the board type, the moves and who resigned. */
 export interface SavedMatch {
   mine: string;
   theirs: string;
   seat: Player;
   board: BoardInit;
   moves: Color[];
+  resigned?: Player | null; // missing from games saved by older versions of the page
 }
 
 interface Derived {
@@ -72,7 +74,7 @@ export async function deriveGame(a: string, b: string, board: BoardInit): Promis
 }
 
 /** A game and its position after `moves`; throws on an illegal move. */
-async function build(mine: string, theirs: string, seat: Player, board: unknown, moves: Color[]): Promise<{ game: RemoteGame; state: GameState }> {
+async function build(mine: string, theirs: string, seat: Player, board: unknown, moves: Color[], resigned?: unknown): Promise<{ game: RemoteGame; state: GameState }> {
   const type = boardParam(board) ?? 'random';
   const derived = await deriveGame(mine, theirs, type);
   const state = createGame(derived.grid, derived.first);
@@ -80,11 +82,14 @@ async function build(mine: string, theirs: string, seat: Player, board: unknown,
     if (state.result || !legalMoves(state).includes(m)) throw new Error('The game record has an illegal move.');
     applyMove(state, m);
   }
-  return { game: { mine, theirs, seat, board: type, ...derived, moves: [...moves] }, state };
+  const loser = !state.result && (resigned === P1 || resigned === P2) ? resigned : null;
+  if (loser) state.result = resignation(loser);
+  return { game: { mine, theirs, seat, board: type, ...derived, moves: [...moves], resigned: loser }, state };
 }
 
 /** For a message without `waited` or `seat`, which older versions of the page leave out. */
 const outdated = () => new Error('One of you has an older version of the game open. Reload the page on both sides.');
+const illegalMove = () => new Error('The opponent sent an illegal move.');
 
 export interface MatchOptions {
   /** Delivers to the other side. */
@@ -119,7 +124,7 @@ export class RemoteMatch {
     this.onChange = onChange;
     this.board = boardParam(board);
     this.joined = joined;
-    if (saved?.seat) this.enqueue(async () => this.take(await build(saved.mine, saved.theirs, saved.seat, saved.board, saved.moves)));
+    if (saved?.seat) this.enqueue(async () => this.take(await build(saved.mine, saved.theirs, saved.seat, saved.board, saved.moves, saved.resigned)));
   }
 
   /** Events are handled one at a time, in order. */
@@ -138,7 +143,7 @@ export class RemoteMatch {
   /** Enough to resume the game after a reload. */
   save(): SavedMatch | null {
     const g = this.game;
-    return g && { mine: g.mine, theirs: g.theirs, seat: g.seat, board: g.board, moves: g.moves };
+    return g && { mine: g.mine, theirs: g.theirs, seat: g.seat, board: g.board, moves: g.moves, resigned: g.resigned };
   }
 
   peerJoined(): Promise<unknown> {
@@ -177,6 +182,13 @@ export class RemoteMatch {
     this.send({ t: 'move', ply: this.game.moves.length, c: color });
     this.push(color);
     return true;
+  }
+
+  /** Give up the game, on either side's turn. */
+  resign(): void {
+    if (!this.game || !this.state || this.state.result) return;
+    this.send({ t: 'resign' });
+    this.concede(this.game.seat);
   }
 
   /** After a game: a new one starts once both sides have asked. */
@@ -246,12 +258,12 @@ export class RemoteMatch {
         const have = this.game.moves.length;
         if (ply < have) return undefined; // a repeat
         if (ply > have) return this.sendSync(); // missed some: the answer brings them
-        const color = msg.c as Color; // only a legal one passes
-        if (this.state.result || this.state.toMove === this.game.seat || !legalMoves(this.state).includes(color)) {
-          throw new Error('The opponent sent an illegal move.');
-        }
-        return this.push(color);
+        if (this.state.toMove === this.game.seat) throw illegalMove();
+        return this.pushTheirs(msg.c as Color);
       }
+      case 'resign':
+        if (this.game) this.concede(opponent(this.game.seat));
+        return undefined;
       case 'sync':
         return this.onSync(msg);
       case 'rematch':
@@ -272,19 +284,21 @@ export class RemoteMatch {
     const g = this.game;
     if (g && this.state && g.mine === b && g.theirs === a) {
       const have = g.moves.length;
-      if (theirMoves.length < have) return this.sendSync(); // they are behind
-      if (theirMoves.slice(0, have).some((m, i) => m !== g.moves[i])) throw new Error('The two copies of the game differ.');
-      for (const m of theirMoves.slice(have)) {
-        if (this.state.result || !legalMoves(this.state).includes(m)) throw new Error('The opponent sent an illegal move.');
-        this.push(m);
+      const behind = theirMoves.length < have;
+      if (!behind) {
+        if (theirMoves.slice(0, have).some((m, i) => m !== g.moves[i])) throw new Error('The two copies of the game differ.');
+        for (const m of theirMoves.slice(have)) this.pushTheirs(m);
       }
-      return undefined;
+      // They can say so for themselves only.
+      const them = opponent(g.seat);
+      if (msg.resigned === them) this.concede(them);
+      return behind ? this.sendSync() : undefined;
     }
     // Two different games (a reload or a rematch that only one side saw):
     // both sides pick the same one, a game still being played over a
     // finished one, and the other side takes it.
     if (msg.seat !== P1 && msg.seat !== P2) throw outdated();
-    const other = await build(b, a, opponent(msg.seat), msg.board, theirMoves);
+    const other = await build(b, a, opponent(msg.seat), msg.board, theirMoves, msg.resigned);
     if (g) {
       const mineDone = !!this.state?.result;
       const theirsDone = !!other.state.result;
@@ -311,8 +325,39 @@ export class RemoteMatch {
     this.onChange();
   }
 
+  /**
+   * Take a move of the other side's; throws if it is illegal. It may have been
+   * played before this side's resignation got there: then it counts, and the
+   * resignation stands unless the move ended the game.
+   */
+  private pushTheirs(color: Color): void {
+    if (!this.game || !this.state) return;
+    const { game, state } = this;
+    const { result } = state;
+    const late = !!result?.resigned && game.resigned === game.seat;
+    if (late) state.result = null;
+    if (!legalMoves(state).includes(color)) {
+      state.result = result;
+      throw illegalMove();
+    }
+    if (late) game.resigned = null;
+    this.push(color);
+    if (late) this.concede(game.seat);
+  }
+
+  /** `player` resigns, unless the game had ended. If both did at once, it counts for the one to move. */
+  private concede(player: Player): void {
+    if (!this.game || !this.state) return;
+    const { game, state } = this;
+    if (state.result && !state.result.resigned) return;
+    const loser = game.resigned && game.resigned !== player ? state.toMove : player;
+    game.resigned = loser;
+    state.result = resignation(loser);
+    this.onChange();
+  }
+
   private sendSync(): void {
     const g = this.game;
-    if (g) this.send({ t: 'sync', a: g.mine, b: g.theirs, seat: g.seat, board: g.board, moves: g.moves });
+    if (g) this.send({ t: 'sync', a: g.mine, b: g.theirs, seat: g.seat, board: g.board, moves: g.moves, resigned: g.resigned ?? null });
   }
 }

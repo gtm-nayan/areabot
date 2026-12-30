@@ -16,7 +16,8 @@ export const formatCount = (n: number): string => (n < 1000 ? `${n}` : n < 1e6 ?
 export function outcome({ result, counts }: GameState, names: PerPlayer<string>): string {
   const winner = result?.winner;
   if (!winner) return `Draw, ${counts[P1]} – ${counts[P2]}`;
-  return `${names[winner]} ${names[winner] === 'You' ? 'win' : 'wins'}, ${counts[winner]} – ${counts[opponent(winner)]}`;
+  const wins = `${names[winner]} ${names[winner] === 'You' ? 'win' : 'wins'}`;
+  return result.resigned ? `${wins} by resignation` : `${wins}, ${counts[winner]} – ${counts[opponent(winner)]}`;
 }
 
 /** The JSON kept under `key`, or null if there is none or it is broken. */
